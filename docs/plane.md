@@ -2,7 +2,7 @@
 
 本文档规划 MyFriend 从“可运行的六层架构原型”推进到“真本地 Qwen 0.8B + 真动作资产/权重 + 双脚 FK 约束 + 实机演示”的四个阶段。
 
-> 当前进度基线：六层核心模块（[src/](../src/)）、方案一确定性意图编码器（[src/decision/intent_encoder.mjs](../src/decision/intent_encoder.mjs)）、[README.md](../README.md)、[ARCHITECTURE.md](./ARCHITECTURE.md) 与演示页（`127.0.0.1:8769/api/message`）已完成统一并通过零依赖冒烟测试；目前尚未接入真实 `llama-server` 权重、真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重。
+> 当前进度基线：阶段 1 已完成。本地 `llama-server --parallel 2` 已加载 `Qwen3.5-0.8B` Q8_0，Slot 0 / Slot 1 真模型联调通过，网关在 `enableRuleFallback: false` 下完成 4 类指令验收。真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重仍待阶段 2/3 接入。
 
 ---
 
@@ -44,6 +44,12 @@ flowchart LR
 ### 验收标准
 - `enableRuleFallback: false` 模式下，演示页切换至 `本地 LLM Hook (:8769)` 后 4 类指令全部由真模型返回并通过防火墙。
 - 无 `CORS` 报错、无 JSON 解析失败崩溃。
+
+### 阶段 1 落地记录
+- 推理引擎：官方 `llama.cpp` CUDA 12.8 预编译包 `b13501`，本机 `127.0.0.1:8081`（8080 已被其他服务占用）。
+- 权重：`models/llm/Qwen3.5-0.8B-Q8_0.gguf`（sha256 `49738991d8d1441056f9048043a518bf61ff8c83bb51eed9b621358f7797da30`）；另备 `Q4_K_M`（sha256 `bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517`）。
+- 启动：`node src/start_llama.mjs` + `ENABLE_RULE_FALLBACK=false node src/start_gateway.mjs`；验收脚本 `node src/test_phase1_e2e.mjs`。
+- 结果：Slot 0 JSON Schema 合法率 `20/20 = 100%`；`command` / `release` / `unsupported` 均 `slot1Called === false`；演示页 4 类指令均显示“已连接本地 LLM (:8769)”。详细延迟 / 显存 / KV Cache 见本地 `docs/phase1-metrics.json`。
 
 ---
 

@@ -40,6 +40,7 @@ export function createAvatarEngine(options = {}) {
   // 第 3 层：语义与对话层（0.8B LLM 双 KV Cache 槽位）
   const llmClient = new DualSlotLLMClient({
     baseUrl: options.llamaServerUrl ?? 'http://127.0.0.1:8080',
+    timeoutMs: options.llmTimeoutMs ?? 20000,
     enableRuleFallback: options.enableRuleFallback !== false,
   });
 
@@ -51,6 +52,7 @@ export function createAvatarEngine(options = {}) {
     llmClient,
     motionController,
     telemetry,
+    idleReleaseMs: options.idleReleaseMs,
   });
 
   return {

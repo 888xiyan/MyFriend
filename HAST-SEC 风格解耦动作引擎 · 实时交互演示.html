@@ -1798,7 +1798,7 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       if (plannerMode === 'llm') {
         try {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 2500);
+          const timer = setTimeout(() => ctrl.abort(), 20000);
           const resp = await fetch('http://127.0.0.1:8769/api/message', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

@@ -17,21 +17,141 @@ import {
 } from './prompts.mjs';
 import { SLOT0_JSON_SCHEMA, SLOT1_JSON_SCHEMA } from './schemas.mjs';
 
+function extractJsonObject(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) throw new Error('empty LLM content');
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = (fenced ? fenced[1] : raw).trim();
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new Error('LLM content is not valid JSON');
+  }
+}
+
+function emptySlotMetrics() {
+  return {
+    calls: 0,
+    lastLatencyMs: 0,
+    lastTtftMs: 0,
+    avgLatencyMs: 0,
+    avgTtftMs: 0,
+    lastPromptTokens: 0,
+    lastCachedTokens: 0,
+    lastPromptEvalTokens: 0,
+    lastCacheHitRatio: 0,
+  };
+}
+
 export class DualSlotLLMClient {
   constructor({
     baseUrl = 'http://127.0.0.1:8080',
-    timeoutMs = 8000,
+    timeoutMs = 20000,
+    healthTimeoutMs = 800,
     enableRuleFallback = true,
   } = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.timeoutMs = timeoutMs;
+    this.healthTimeoutMs = healthTimeoutMs;
     this.enableRuleFallback = enableRuleFallback;
+    this.metrics = {
+      slot0: emptySlotMetrics(),
+      slot1: emptySlotMetrics(),
+    };
+  }
+
+  snapshotMetrics() {
+    return {
+      slot0: { ...this.metrics.slot0 },
+      slot1: { ...this.metrics.slot1 },
+    };
+  }
+
+  async probeHealth() {
+    const res = await fetch(`${this.baseUrl}/health`, {
+      signal: AbortSignal.timeout(this.healthTimeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`llama-server health HTTP ${res.status}`);
+    }
+    const data = await res.json().catch(() => null);
+    const status = data?.status;
+    if (status !== 'ok' && status !== 'no slot available') {
+      throw new Error(`llama-server health unexpected payload: ${JSON.stringify(data)}`);
+    }
+    return { ok: true, status, raw: data };
+  }
+
+  /** Slot 0 / Slot 1 各预热一次，建立 few-shot KV Cache */
+  async warmup() {
+    await this.probeHealth();
+    const slot0 = await this.#callChatCompletion({
+      slotId: 0,
+      messages: this.#slot0Messages('把左手举过头顶', []),
+      schema: SLOT0_JSON_SCHEMA,
+      schemaName: 'slot0_intent',
+      temperature: 0.1,
+      seed: 13,
+      maxTokens: 256,
+    });
+    extractJsonObject(slot0.content);
+    const slot1 = await this.#callChatCompletion({
+      slotId: 1,
+      messages: this.#slot1Messages('你好呀', []),
+      schema: SLOT1_JSON_SCHEMA,
+      schemaName: 'slot1_dialogue',
+      temperature: 0.65,
+      maxTokens: 160,
+    });
+    extractJsonObject(slot1.content);
+    return this.snapshotMetrics();
   }
 
   /** Slot 0：动作意图规划（每条消息必经） */
   async planIntent(message, history = []) {
+    try {
+      const { content, metrics } = await this.#callChatCompletion({
+        slotId: 0,
+        messages: this.#slot0Messages(message, history),
+        schema: SLOT0_JSON_SCHEMA,
+        schemaName: 'slot0_intent',
+        temperature: 0.1,
+        seed: 13,
+        maxTokens: 256,
+      });
+      return { source: 'llm-slot0', result: extractJsonObject(content), metrics };
+    } catch (err) {
+      if (!this.enableRuleFallback) throw err;
+      return { source: 'rule-fallback', result: this.#fallbackIntent(message), metrics: null };
+    }
+  }
+
+  /** Slot 1：对话与表情（仅 chat 或主动搭话触发） */
+  async generateDialogue(message, history = []) {
+    try {
+      const { content, metrics } = await this.#callChatCompletion({
+        slotId: 1,
+        messages: this.#slot1Messages(message, history),
+        schema: SLOT1_JSON_SCHEMA,
+        schemaName: 'slot1_dialogue',
+        temperature: 0.65,
+        maxTokens: 160,
+      });
+      return { source: 'llm-slot1', result: extractJsonObject(content), metrics };
+    } catch (err) {
+      if (!this.enableRuleFallback) throw err;
+      return { source: 'rule-fallback', result: this.#fallbackDialogue(message), metrics: null };
+    }
+  }
+
+  #slot0Messages(message, history) {
     const trimmed = trimDialogueHistory(history, 4, 1200);
-    const messages = [
+    return [
       { role: 'system', content: SLOT0_SYSTEM_PROMPT },
       ...SLOT0_FEW_SHOT.flatMap((ex) => [
         { role: 'user', content: ex.u },
@@ -40,26 +160,11 @@ export class DualSlotLLMClient {
       ...trimmed,
       { role: 'user', content: message },
     ];
-
-    try {
-      const content = await this.#callChatCompletion({
-        slotId: 0,
-        messages,
-        schema: SLOT0_JSON_SCHEMA,
-        temperature: 0.1,
-        seed: 13,
-      });
-      return { source: 'llm-slot0', result: JSON.parse(content) };
-    } catch (err) {
-      if (!this.enableRuleFallback) throw err;
-      return { source: 'rule-fallback', result: this.#fallbackIntent(message) };
-    }
   }
 
-  /** Slot 1：对话与表情（仅 chat 或主动搭话触发） */
-  async generateDialogue(message, history = []) {
+  #slot1Messages(message, history) {
     const trimmed = trimDialogueHistory(history, 4, 1200);
-    const messages = [
+    return [
       { role: 'system', content: SLOT1_SYSTEM_PROMPT },
       ...SLOT1_FEW_SHOT.flatMap((ex) => [
         { role: 'user', content: ex.u },
@@ -68,52 +173,133 @@ export class DualSlotLLMClient {
       ...trimmed,
       { role: 'user', content: message },
     ];
-
-    try {
-      const content = await this.#callChatCompletion({
-        slotId: 1,
-        messages,
-        schema: SLOT1_JSON_SCHEMA,
-        temperature: 0.65,
-      });
-      return { source: 'llm-slot1', result: JSON.parse(content) };
-    } catch (err) {
-      if (!this.enableRuleFallback) throw err;
-      return { source: 'rule-fallback', result: this.#fallbackDialogue(message) };
-    }
   }
 
-  async #callChatCompletion({ slotId, messages, schema, temperature, seed }) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      const body = {
-        id_slot: slotId,
-        cache_prompt: true,
-        temperature,
-        ...(seed !== undefined ? { seed } : {}),
-        response_format: {
-          type: 'json_object',
+  async #callChatCompletion({ slotId, messages, schema, schemaName, temperature, seed, maxTokens }) {
+    const started = performance.now();
+    let ttftMs = 0;
+    const body = {
+      id_slot: slotId,
+      cache_prompt: true,
+      temperature,
+      max_tokens: maxTokens,
+      stream: true,
+      stream_options: { include_usage: true },
+      chat_template_kwargs: { enable_thinking: false },
+      ...(seed !== undefined ? { seed } : {}),
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: schemaName,
+          strict: true,
           schema,
         },
-        messages,
-      };
-      const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`llama-server HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (!content) throw new Error('llama-server returned empty content');
-      return content;
-    } finally {
-      clearTimeout(timer);
+      },
+      messages,
+    };
+
+    const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`llama-server HTTP ${res.status}${detail ? `: ${detail.slice(0, 240)}` : ''}`);
     }
+
+    const { content, usage, timings } = await this.#readStreamingCompletion(res, started, (ms) => {
+      if (!ttftMs) ttftMs = ms;
+    });
+    if (!content) throw new Error('llama-server returned empty content');
+
+    const latencyMs = performance.now() - started;
+    const cachedTokens = Number(
+      timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? 0,
+    );
+    const promptEvalTokens = Number(
+      timings?.prompt_n ?? Math.max(0, Number(usage?.prompt_tokens ?? 0) - cachedTokens),
+    );
+    // llama-server 在 cache 命中后，usage.prompt_tokens 往往只统计本次新算 token；
+    // 完整 prompt 长度 = cache_n + prompt_n。
+    const promptTokens = cachedTokens + promptEvalTokens;
+    const metrics = {
+      slotId,
+      latencyMs: Number(latencyMs.toFixed(2)),
+      ttftMs: Number((ttftMs || latencyMs).toFixed(2)),
+      promptTokens,
+      cachedTokens,
+      promptEvalTokens,
+      cacheHitRatio: promptTokens > 0 ? Number((cachedTokens / promptTokens).toFixed(4)) : 0,
+      predictedTokens: Number(usage?.completion_tokens ?? timings?.predicted_n ?? 0),
+    };
+    this.#recordMetrics(slotId, metrics);
+    return { content, metrics, usage, timings };
+  }
+
+  async #readStreamingCompletion(res, started, onFirstToken) {
+    const reader = res.body?.getReader();
+    if (!reader) {
+      const data = await res.json();
+      return {
+        content: data?.choices?.[0]?.message?.content ?? '',
+        usage: data?.usage ?? null,
+        timings: data?.timings ?? null,
+      };
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let usage = null;
+    let timings = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let chunk;
+        try {
+          chunk = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+        const delta = chunk?.choices?.[0]?.delta?.content ?? chunk?.choices?.[0]?.message?.content ?? '';
+        if (delta) {
+          if (!content) onFirstToken(performance.now() - started);
+          content += delta;
+        }
+        if (chunk.usage) usage = chunk.usage;
+        if (chunk.timings) timings = chunk.timings;
+      }
+    }
+
+    return { content, usage, timings };
+  }
+
+  #recordMetrics(slotId, sample) {
+    const bucket = slotId === 0 ? this.metrics.slot0 : this.metrics.slot1;
+    bucket.calls += 1;
+    bucket.lastLatencyMs = sample.latencyMs;
+    bucket.lastTtftMs = sample.ttftMs;
+    bucket.avgLatencyMs = Number(
+      (((bucket.avgLatencyMs * (bucket.calls - 1)) + sample.latencyMs) / bucket.calls).toFixed(2),
+    );
+    bucket.avgTtftMs = Number(
+      (((bucket.avgTtftMs * (bucket.calls - 1)) + sample.ttftMs) / bucket.calls).toFixed(2),
+    );
+    bucket.lastPromptTokens = sample.promptTokens;
+    bucket.lastCachedTokens = sample.cachedTokens;
+    bucket.lastPromptEvalTokens = sample.promptEvalTokens;
+    bucket.lastCacheHitRatio = sample.cacheHitRatio;
   }
 
   #fallbackIntent(text) {

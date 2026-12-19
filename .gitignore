@@ -1,1 +1,6 @@
 HAST-SEC/
+models/
+runtime/
+*.gguf
+*.gguf.part
+docs/phase1-metrics.json

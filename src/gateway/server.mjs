@@ -14,22 +14,37 @@ import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry }) {
+  constructor({ llmClient, motionController, telemetry, idleReleaseMs = 5 * 60 * 1000 } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
-    this.lifecycle = new LLMProcessLifecycle();
+    this.lifecycle = new LLMProcessLifecycle({
+      idleReleaseMs,
+      onHealth: () => this.llmClient.probeHealth(),
+      onWarm: async () => {
+        await this.llmClient.warmup();
+      },
+    });
     this.queue = new CommandQueue({ maxDepth: 8 });
     this.history = [];
+    this.slot0History = [];
     this.server = null;
+  }
+
+  async #ensureLlmReady() {
+    try {
+      await this.lifecycle.ensureReady();
+    } catch (err) {
+      if (!this.llmClient.enableRuleFallback) throw err;
+    }
   }
 
   /** 核心消息编排流程：Slot 0 必经，指令模式绝不调 Slot 1 */
   async handleMessage(text, { interrupt = false } = {}) {
-    await this.lifecycle.ensureReady();
+    await this.#ensureLlmReady();
     const myEpoch = interrupt ? this.queue.interrupt() : this.queue.epoch;
 
-    const intentResp = await this.llmClient.planIntent(text, this.history);
+    const intentResp = await this.llmClient.planIntent(text, this.slot0History);
     if (this.queue.isStale(myEpoch)) {
       return { aborted: true, reason: 'superseded by newer command' };
     }
@@ -52,6 +67,7 @@ export class AvatarGateway {
       this.motionController.releaseAction();
       this.motionController.isSpeaking = false;
       this.motionController.setExpression('neutral');
+      this.#pushSlot0History(text, intentCheck.value);
       this.#pushHistory('user', text);
       return {
         ok: true,
@@ -75,6 +91,7 @@ export class AvatarGateway {
         this.queue.enqueue(act);
         this.motionController.triggerAction({ actionKey: act.actionKey, intent: act });
       }
+      this.#pushSlot0History(text, intentCheck.value);
       this.#pushHistory('user', text);
       return {
         ok: true,
@@ -91,6 +108,7 @@ export class AvatarGateway {
     }
 
     if (operation === 'unsupported') {
+      this.#pushSlot0History(text, intentCheck.value);
       this.#pushHistory('user', text);
       return {
         ok: true,
@@ -148,6 +166,7 @@ export class AvatarGateway {
       chatIntents.push(waveIntent);
     }
 
+    this.#pushSlot0History(text, intentCheck.value);
     this.#pushHistory('user', text);
     this.#pushHistory('assistant', dlg.reply);
 
@@ -169,6 +188,28 @@ export class AvatarGateway {
     if (this.history.length > 16) this.history = this.history.slice(-16);
   }
 
+  #pushSlot0History(text, intent) {
+    this.slot0History.push({ role: 'user', content: text });
+    this.slot0History.push({
+      role: 'assistant',
+      content: JSON.stringify({
+        operation: intent.operation,
+        base: intent.base,
+        intents: (intent.intents ?? []).map((item) => ({
+          part: item.part,
+          side: item.side,
+          action: item.action,
+          height: item.height,
+          amplitude: item.amplitude,
+          speed: item.speed,
+          hold: item.hold,
+          delay: item.delay,
+        })),
+      }),
+    });
+    if (this.slot0History.length > 8) this.slot0History = this.slot0History.slice(-8);
+  }
+
   /** 启动本地 HTTP 服务（默认端口 8769，与演示页及 docs 契约统一） */
   startServer({ host = '127.0.0.1', port = 8769 } = {}) {
     this.server = createServer(async (req, res) => {
@@ -184,8 +225,23 @@ export class AvatarGateway {
 
       try {
         if (req.method === 'GET' && req.url === '/api/health') {
+          let llama = this.lifecycle.lastHealth;
+          try {
+            llama = await this.llmClient.probeHealth();
+            this.lifecycle.lastHealth = llama;
+          } catch (err) {
+            llama = { ok: false, error: err?.message ?? String(err) };
+          }
           res.writeHead(200);
-          res.end(JSON.stringify({ ok: true, llmState: this.lifecycle.state }));
+          res.end(JSON.stringify({
+            ok: true,
+            llmState: this.lifecycle.state,
+            llamaServer: this.llmClient.baseUrl,
+            llama,
+            fallbackEnabled: this.llmClient.enableRuleFallback,
+            lifecycle: this.lifecycle.snapshot(),
+            metrics: this.llmClient.snapshotMetrics(),
+          }));
           return;
         }
         if (req.method === 'GET' && req.url === '/api/state') {

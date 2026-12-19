@@ -44,10 +44,16 @@ flowchart TD
 MyFriend/
 ├── README.md                  # 项目简介（本文件）
 ├── docs/
-│   └── ARCHITECTURE.md        # 详细设计与协议文档（双槽位、三层控身、六层架构、数学管线）
+│   ├── ARCHITECTURE.md        # 详细设计与协议文档（双槽位、三层控身、六层架构、数学管线）
+│   └── plane.md               # 四阶段落地计划
+├── models/llm/                # 本地 GGUF 权重（gitignore，不入库）
+├── runtime/                   # 本地 llama-server 二进制（gitignore，不入库）
 └── src/
     ├── index.mjs              # 统一装配入口
+    ├── start_llama.mjs        # 启动 llama-server --parallel 2
+    ├── start_gateway.mjs      # 启动本地网关 127.0.0.1:8769
     ├── test_smoke.mjs         # 零依赖端到端冒烟测试
+    ├── test_phase1_e2e.mjs    # 阶段一真模型联调（关闭规则兜底）
     ├── assets/                # 第 5 层：协议常量、53 骨定义、.bin 轨迹库加载与采样
     │   ├── schema.mjs
     │   └── trajectory_store.mjs
@@ -94,9 +100,18 @@ node src/test_smoke.mjs
 接入本地 `Qwen3.5-0.8B` 推理服务：
 
 ```bash
-# 以双并行槽位启动 llama-server，隔离 Slot 0 与 Slot 1 的 KV Cache
-llama-server -m ./Qwen3.5-0.8B.gguf --parallel 2 --host 127.0.0.1 --port 8080
+# 终端 1：以双并行槽位启动 llama-server，隔离 Slot 0 与 Slot 1 的 KV Cache
+# 默认监听 127.0.0.1:8081（若本机 8080 已被其他服务占用）
+node src/start_llama.mjs
+
+# 终端 2：启动网关。阶段一验收默认关闭规则兜底，走真模型
+ENABLE_RULE_FALLBACK=false node src/start_gateway.mjs
+
+# 终端 3：4 类指令端到端验收
+node src/test_phase1_e2e.mjs
 ```
+
+`start_llama.mjs` 默认加载 `models/llm/Qwen3.5-0.8B-Q8_0.gguf`（若不存在则回退 `Q4_K_M`），并启用 `--parallel 2 --jinja --reasoning off --cache-prompt -c 16384 -ngl 99`。可用环境变量 `MODEL_PATH`、`LLAMA_PORT`、`LLAMA_SERVER_URL` 覆盖。
 
 在代码中使用引擎：
 
@@ -104,8 +119,8 @@ llama-server -m ./Qwen3.5-0.8B.gguf --parallel 2 --host 127.0.0.1 --port 8080
 import { createAvatarEngine, FRAME_DT, applyFrameToVRM } from './src/index.mjs';
 
 const engine = createAvatarEngine({
-  llamaServerUrl: 'http://127.0.0.1:8080',
-  enableRuleFallback: true,
+  llamaServerUrl: 'http://127.0.0.1:8081',
+  enableRuleFallback: false,
 });
 
 // 启动本地 HTTP 网关（默认 127.0.0.1:8769，暴露 /api/health, /api/state, /api/message, /api/release）
