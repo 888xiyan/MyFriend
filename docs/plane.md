@@ -1,0 +1,138 @@
+# MyFriend 开发与落地计划（plane.md）
+
+本文档规划 MyFriend 从“可运行的六层架构原型”推进到“真本地 Qwen 0.8B + 真动作资产/权重 + 双脚 FK 约束 + 实机演示”的四个阶段。
+
+> 当前进度基线：六层核心模块（[src/](../src/)）、[README.md](../README.md)、[ARCHITECTURE.md](./ARCHITECTURE.md) 与演示页（`127.0.0.1:8769/api/message`）已完成统一并通过零依赖冒烟测试；目前尚未接入真实 `llama-server` 权重、真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重。
+
+---
+
+## 阶段总览
+
+```mermaid
+flowchart LR
+    P1["阶段 1：推理引擎与 Qwen 0.8B 联调"] --> P2["阶段 2：动作决策层模型训练"]
+    P2 --> P3["阶段 3：真实资产、FK 支撑与工程补全"]
+    P3 --> P4["阶段 4：实机演示与验收"]
+```
+
+---
+
+## 阶段 1：安装模型和推理引擎，跑通真本地 Qwen 0.8B 端到端联调
+
+### 目标
+在本地启动 `llama-server --parallel 2` 加载 `Qwen3.5-0.8B`（GGUF 量化版），让 [src/semantic/llm_client.mjs](../src/semantic/llm_client.mjs) 的 Slot 0 / Slot 1 双 KV Cache 槽位真正命中模型推理，完成“输入中文 → Slot 0 意图 → 防火墙 →（仅 `chat` 时）Slot 1 回复/情绪 → 网关返回 → 演示页驱动”的端到端链路。
+
+### 具体任务
+1. **安装推理引擎**：
+   - 编译或安装 `llama.cpp`（取得 `llama-server`），按本机 GPU/CPU 环境确认 CUDA / Vulkan / CPU 后端。
+   - 验证版本与 `--parallel`、`id_slot`、`cache_prompt`、`response_format.schema` 参数支持情况。
+2. **下载与放置模型**：
+   - 获取 `Qwen3.5-0.8B` GGUF 权重（建议先用 `Q4_K_M` 或 `Q8_0` 对比延迟与 JSON 稳定度），放入本地模型目录并确保加入 `.gitignore`。
+   - 启动命令示例：
+     ```bash
+     llama-server -m ./models/llm/Qwen3.5-0.8B-Q4_K_M.gguf --parallel 2 --host 127.0.0.1 --port 8080 -c 4096
+     ```
+3. **补齐启动与网关入口脚本**：
+   - 新增可独立运行的网关启动入口（例如 `src/start_gateway.mjs`），默认监听 `127.0.0.1:8769`，并在 [src/gateway/lifecycle.mjs](../src/gateway/lifecycle.mjs) 接入真实健康探测、预热请求（Slot 0/1 各预热一次）与空闲释放策略。
+4. **端到端联调与指标记录**：
+   - 分别测试：`command`（举左手/双手挥手）、`release`（放下/休息）、`chat`（打招呼/表达情绪）、`unsupported`（后空翻等越界动作）。
+   - 关闭规则兜底（`enableRuleFallback: false`）复测一次，确认：
+     - JSON Schema 合法率 ≥ 99%（Slot 0 `temperature=0.1, seed=13`）；
+     - `command` / `release` / `unsupported` 模式下 `slot1Called === false`；
+     - 记录 Slot 0 与 Slot 1 的首字/整包延迟、显存/内存占用与 KV Cache 复用效果。
+
+### 验收标准
+- `enableRuleFallback: false` 模式下，演示页切换至 `本地 LLM Hook (:8769)` 后 4 类指令全部由真模型返回并通过防火墙。
+- 无 `CORS` 报错、无 JSON 解析失败崩溃。
+
+---
+
+## 阶段 2：动作决策层模型训练
+
+### 目标
+为 [src/decision/](../src/decision/) 中的 5 个轻量决策组件产出可复现的训练脚本、数据集管线与真实导出权重（JSON / 二进制），替代当前确定性随机初始化权重。
+
+### 待训练模型清单
+
+| 模块 | 对应源码 | 规格 | 训练数据与目标 |
+| :--- | :--- | :--- | :--- |
+| 底座原型转移模型 | [body_transition.mjs](../src/decision/body_transition.mjs) | 1 层 MLP，**28,080** 参数（`97 → 192 → 48`） | 连续动作切分后的 48 类原型 token 序列；交叉熵预测下一 token，推理期叠加接缝角距惩罚与防重复系数 |
+| 自发朝向模型 | [heading_model.mjs](../src/decision/heading_model.mjs) | 岭回归，**205** 参数 | 前后 token、当前 yaw 与历史角速度 → `0.25s` 后目标朝向 `(sin, cos)` 与相对角速度；L2 正则岭回归 |
+| 底座行为策略 | [base_policy.mjs](../src/decision/base_policy.mjs) | 1 层 MLP，**1,103** 参数（`18 → 32 → 15`） | 上次状态 + 休息/说话/活动强度 → 15 状态概率（chat / 13 idle / activity） |
+| 局部技能与周期选择器 | [skill_selector.mjs](../src/decision/skill_selector.mjs) | 小型 MLP，各 **3.9k – 15k** 参数 | 目标语义 + 21 主干骨 126 维姿态/角速度 → 同类片段 ID 与重复周期 `[1, 2, 3, 4]` |
+| AR(4) 角速度先验 | [ar4_prior.mjs](../src/decision/ar4_prior.mjs) | AR(4)，**905** 参数 | 连续角速度滑窗回归，低置信度时作为平滑先验 |
+
+### 具体任务
+1. 整理训练/验证数据集（统一 20Hz / 53 骨坐标系与旋转矢量编码，按序列划分训练/验证集避免泄漏）。
+2. 编写离线训练与评估脚本，输出：
+   - 验证集 Top-1/Top-3 准确率、困惑度（转移/策略模型）；
+   - yaw 角度 RMSE（朝向岭回归与 AR(4)）；
+   - 片段接缝平滑度与周期匹配准确率（技能选择器）。
+3. 导出统一权重格式（含 `modelType`、`inDim`、`hiddenDim`、`outDim`、`paramCount`、`skeletonHash`、`version` 元数据），便于第 5 层启动时做硬校验。
+
+### 验收标准
+- 每个模型均可由单一脚本复现训练并导出权重 JSON。
+- 参数量与 `ARCHITECTURE.md` 规格一致，加载时通过维度与哈希校验。
+
+---
+
+## 阶段 3：补齐真实动作资产、权重加载、双脚 FK 支撑与工程完善
+
+### 目标
+用真实数据与真实运动学约束替换原型期占位实现，并将仓库补齐为可安装、可测试、有清晰许可声明的完整工程。
+
+### 具体任务
+1. **补齐真实动作资产（`.bin` 或 `.vrma`）**：
+   - 按 `20Hz / 53 骨 / 178 维` 规范准备或转换：
+     - 底座 `codes.bin`（`48 × 80 × 178` Float32）
+     - 待机 `idle.bin`（13 段）
+     - 局部动作 `trajectories/*.bin`（举手、挥手等，附带 JSON 元数据：起止帧、`boneMask`、`skeletonHash`）
+   - 若引入 `.vrma` 资产，编写转换/重采样脚本统一对齐到 20Hz 53 骨协议。
+   - 补全 `idle.bin` 加载方法与权重加载器（对应 [src/assets/trajectory_store.mjs](../src/assets/trajectory_store.mjs) 与 `src/decision/*`）。
+2. **显式 fallback 语义改造**：
+   - 将当前的合成正弦波轨迹（`initSyntheticDefaults`）和确定性随机 MLP 权重（`createDeterministicMLP`）从“静默默认”改为**缺资产时的显式 fallback**。
+   - 启动与加载时明确记录告警日志并暴露状态字段（如 `assetMode: "real" | "fallback"`、`weightsMode: "real" | "fallback"`），在 `/api/health` 与 `/api/state` 中可见。
+3. **补上真正的双脚 FK 支撑检测**：
+   - 在 [src/motion/constraints.mjs](../src/motion/constraints.mjs) 中，基于 53 骨静息骨长（`hips → upperLeg → lowerLeg → foot → toes`）实现真实前向运动学（FK），计算左右脚世界空间位置、脚底离地高度与水平滑移速度。
+   - 用真实左右脚接触权重与支撑点高度误差替换当前仅基于 `rootPos[1]` 的简化 `detectSupportContact()`，并同步更新约束求解目标。
+4. **工程规范补齐**：
+   - 新增根目录 `package.json`（声明 ESM、`engines.node`、常用 `scripts`：`start`、`test`、`test:smoke`、`lint` 等）。
+   - 新增 `LICENSE`（明确项目自身代码协议，并与第三方参考/依赖及模型资产协议区分开）。
+   - 新增核心单元测试（使用 Node 内置 `node:test` 保持零依赖）：
+     - 四元数代数（归一化、mul、log/exp 互逆、slerp、测地线角距）；
+     - 接缝三次 Hermite 衰减与五次缓动包络边界值；
+     - 切空间临界阻尼平滑器收敛性与无发散检查；
+     - 防火墙白名单过滤与数值边界钳位；
+     - 资产元数据与骨架哈希硬校验；
+     - 双脚 FK 计算与支撑脚切换/回退逻辑。
+
+### 验收标准
+- 挂载真实资产与权重时，`assetMode === "real"` 且 `weightsMode === "real"`；缺失时明确输出 fallback 告警且不静默伪装。
+- `detectSupportContact()` 使用真实 FK 脚部位置检测滑步与着地。
+- `npm test` 与 `npm run test:smoke` 全部通过。
+
+---
+
+## 阶段 4：实机演示与验收
+
+### 目标
+在目标运行环境完成端到端实机联调、稳定性压测与可对外展示的演示闭环。
+
+### 演示与检查清单
+1. **启动流程演练**：
+   - 启动 `llama-server --parallel 2`（加载 Qwen3.5-0.8B）；
+   - 启动 MyFriend 网关（`127.0.0.1:8769`）；
+   - 打开 `HAST-SEC 风格解耦动作引擎 · 实时交互演示.html`，加载真实 `.vrm` 模型并切换至 `本地 LLM Hook (:8769)`。
+2. **核心场景演示脚本**：
+   - 自然待机与自发朝向微调（观察 10Hz / 15s 遥测曲线平稳）；
+   - 单手/双手指令控制（验证“举左手”“挥右手”“放下休息”丝滑过渡且 `slot1Called === false`）；
+   - 多轮中文闲聊（验证回复自然、13 种情绪切换与伴随挥手）；
+   - 越界/不支持指令（验证防火墙拦截与安全提示）；
+   - 中断/抢占（快速连续发送两条指令，验证旧请求失效、姿态无跳变）。
+3. **长稳与性能验收**：
+   - 连续运行 10~15 分钟，统计帧率、求解轮数、`fallbackCount`、Slot 0/1 平均与 P95 延迟、内存/显存是否泄漏。
+   - 录制演示视频或截图，归档问题清单与下一版本迭代项。
+
+### 验收标准
+- 实机连续演示无崩溃、无明显滑步/抖动/穿帮，`fallbackCount` 保持接近 0。
+- 对外演示环境可按 README 步骤在 5 分钟内复现启动。
