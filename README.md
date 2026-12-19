@@ -81,6 +81,12 @@ MyFriend/
     │   ├── lifecycle.mjs
     │   ├── queue.mjs
     │   └── server.mjs
+    ├── protocol/              # 神经中枢：统一信封、层级资源锁、状态快照与多身体适配
+    │   ├── envelopes.mjs
+    │   ├── lock_manager.mjs
+    │   ├── state_store.mjs
+    │   ├── body_adapter.mjs
+    │   └── hub.mjs
     └── presentation/          # 第 1 层：VRM 渲染写入适配器与 10Hz/15s 滑窗遥测缓冲
         ├── vrm_adapter.mjs
         └── telemetry.mjs
@@ -136,4 +142,6 @@ engine.telemetry.record(frame.telemetry);
 
 ## 深入阅读
 
-完整的双槽位输入/输出契约、三层控身参数规格、六层模块职责边界、约束求解与滤波公式以及 HTTP 接口说明，请参阅 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- **整体演进设计（一个大脑 + 一套协议 + 多种身体）**：[docs/OVERALL_DESIGN.md](docs/OVERALL_DESIGN.md)
+- **现行 v0.1 架构与数学管线**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **开发与落地计划**：[docs/plane.md](docs/plane.md)

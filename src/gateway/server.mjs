@@ -9,15 +9,18 @@
  */
 
 import { createServer } from 'node:http';
+import { createCommandEnvelope } from '../protocol/envelopes.mjs';
+import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry, idleReleaseMs = 5 * 60 * 1000 } = {}) {
+  constructor({ llmClient, motionController, telemetry, neuralHub = null, idleReleaseMs = 5 * 60 * 1000 } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
+    this.neuralHub = neuralHub;
     this.lifecycle = new LLMProcessLifecycle({
       idleReleaseMs,
       onHealth: () => this.llmClient.probeHealth(),
@@ -64,9 +67,26 @@ export class AvatarGateway {
     };
 
     if (operation === 'release') {
-      this.motionController.releaseAction();
-      this.motionController.isSpeaking = false;
-      this.motionController.setExpression('neutral');
+      let receipts = [];
+      if (this.neuralHub) {
+        const env = createCommandEnvelope({
+          epoch: this.neuralHub.epoch,
+          priority: 'user_interrupt',
+          source: 'brain',
+          target_body: 'vrm_main',
+          resources: ['body.whole'],
+          operation: 'release',
+          ttl_ms: 500,
+          idempotent: true,
+          payload: { action: 'release' },
+        });
+        const { receipt, preemptedReceipts } = this.neuralHub.dispatch(env);
+        receipts = [receipt, ...preemptedReceipts];
+      } else {
+        this.motionController.releaseAction();
+        this.motionController.isSpeaking = false;
+        this.motionController.setExpression('neutral');
+      }
       this.#pushSlot0History(text, intentCheck.value);
       this.#pushHistory('user', text);
       return {
@@ -75,6 +95,7 @@ export class AvatarGateway {
         base: baseOut,
         intents: [],
         actions: [],
+        receipts,
         expression: 'neutral',
         gesture: 'none',
         engagement: 'short',
@@ -85,11 +106,32 @@ export class AvatarGateway {
     }
 
     if (operation === 'command') {
-      // 指令模式：严格不调用 Slot 1
+      // 指令模式：严格不调用 Slot 1；经 NeuralHub 统一信封与层级资源锁仲裁
       this.motionController.isSpeaking = false;
+      const receipts = [];
+      const acceptedActions = [];
       for (const act of intents) {
         this.queue.enqueue(act);
-        this.motionController.triggerAction({ actionKey: act.actionKey, intent: act });
+        if (this.neuralHub) {
+          const env = createCommandEnvelope({
+            epoch: this.neuralHub.epoch,
+            priority: interrupt ? 'user_interrupt' : 'normal',
+            source: 'brain',
+            target_body: 'vrm_main',
+            resources: resolveVRMResources(act.side),
+            operation: 'command',
+            ttl_ms: Math.max(2000, Math.round((act.hold || 0) * 1000)),
+            payload: { ...act, hold_ms: Math.round((act.hold || 0) * 1000) },
+          });
+          const { receipt, preemptedReceipts } = this.neuralHub.dispatch(env);
+          receipts.push(receipt, ...preemptedReceipts);
+          if (receipt.status === 'accepted') {
+            acceptedActions.push(act.actionKey);
+          }
+        } else {
+          this.motionController.triggerAction({ actionKey: act.actionKey, intent: act });
+          acceptedActions.push(act.actionKey);
+        }
       }
       this.#pushSlot0History(text, intentCheck.value);
       this.#pushHistory('user', text);
@@ -98,12 +140,13 @@ export class AvatarGateway {
         operation,
         base: baseOut,
         intents,
+        receipts,
         expression: this.motionController.currentExpression,
         gesture: 'none',
         engagement: 'short',
         slot0Source: intentResp.source,
         slot1Called: false,
-        actions: intents.map((a) => a.actionKey),
+        actions: acceptedActions,
       };
     }
 
@@ -251,7 +294,40 @@ export class AvatarGateway {
             expression: this.motionController.currentExpression,
             queueDepth: this.queue.size,
             telemetry: this.telemetry.snapshot(),
+            snapshot: this.neuralHub ? this.neuralHub.snapshot() : null,
           }));
+          return;
+        }
+        if (req.method === 'GET' && req.url === '/api/snapshot') {
+          res.writeHead(200);
+          res.end(JSON.stringify({
+            ok: true,
+            snapshot: this.neuralHub ? this.neuralHub.snapshot() : null,
+          }));
+          return;
+        }
+        if (req.method === 'GET' && req.url === '/api/bodies') {
+          res.writeHead(200);
+          res.end(JSON.stringify({
+            ok: true,
+            bodies: this.neuralHub ? this.neuralHub.listManifests() : [],
+          }));
+          return;
+        }
+        if (req.method === 'POST' && req.url === '/api/command') {
+          const body = await readJsonBody(req);
+          if (!this.neuralHub) {
+            res.writeHead(503);
+            res.end(JSON.stringify({ ok: false, error: 'NeuralHub not attached' }));
+            return;
+          }
+          const env = createCommandEnvelope({
+            ...body,
+            epoch: body.epoch ?? this.neuralHub.epoch,
+          });
+          const result = this.neuralHub.dispatch(env);
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, ...result }));
           return;
         }
         if (req.method === 'POST' && req.url === '/api/release') {

@@ -12,6 +12,7 @@ import {
   INTENT_VECTOR_DIM,
   encodeIntentVector,
   expressionToVA,
+  createCommandEnvelope,
 } from './index.mjs';
 import { BODY_TRANSITION_SPEC } from './decision/body_transition.mjs';
 import { BASE_POLICY_SPEC } from './decision/base_policy.mjs';
@@ -112,6 +113,158 @@ async function main() {
   assert.equal(relResp.operation, 'release');
   assert.equal(relResp.slot1Called, false);
 
+  // 7. 神经中枢（NeuralHub）阶段 A 协议与仲裁闭环校验
+  const hub = engine.neuralHub;
+  assert.ok(hub.listManifests().length >= 2, '应已注册 vrm_main 与 lamp_living');
+
+  const t0 = 1_000_000;
+  // 7.1 正常获得 right 锁（使用当前 epoch）
+  const baseEpoch = hub.epoch;
+  const r1 = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_test_01',
+      epoch: baseEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.arms.right'],
+      priority: 'normal',
+      ttl_ms: 2000,
+      payload: { side: 'right', action: '挥手', actionKey: 'right-挥手' },
+    }),
+    t0,
+  );
+  assert.equal(r1.receipt.status, 'accepted');
+  assert.equal(r1.receipt.retry_allowed, false);
+
+  // 7.2 cmd_id 幂等去重
+  const rDup = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_test_01',
+      epoch: baseEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.arms.right'],
+      payload: { side: 'right', action: '挥手', actionKey: 'right-挥手' },
+    }),
+    t0 + 100,
+  );
+  assert.equal(rDup.deduplicated, true);
+  assert.equal(rDup.receipt.receipt_id, r1.receipt.receipt_id);
+
+  // 7.3 同优先级冲突返回 busy（含 remaining_ms 与 holder_cmd_id）
+  const rBusy = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_test_02',
+      epoch: baseEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.arms.right'],
+      priority: 'normal',
+      ttl_ms: 2000,
+      payload: { side: 'right', action: '挥手', actionKey: 'right-挥手' },
+    }),
+    t0 + 500,
+  );
+  assert.equal(rBusy.receipt.status, 'busy');
+  assert.equal(rBusy.receipt.holder_cmd_id, 'cmd_test_01');
+  assert.ok(rBusy.receipt.remaining_ms > 0);
+  assert.equal(rBusy.receipt.retry_allowed, false);
+
+  // 7.4 层级锁冲突：body.whole 与 body.arms.right 互斥；高优先级抢占返回 preempted
+  const rPreempt = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_test_03',
+      epoch: baseEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.whole'],
+      priority: 'user_interrupt',
+      operation: 'release',
+      payload: { action: 'release' },
+    }),
+    t0 + 600,
+  );
+  assert.equal(rPreempt.receipt.status, 'accepted');
+  assert.equal(rPreempt.preemptedReceipts.length, 1);
+  assert.equal(rPreempt.preemptedReceipts[0].status, 'preempted');
+  assert.equal(rPreempt.preemptedReceipts[0].cmd_id, 'cmd_test_01');
+
+  // 7.5 虚拟灯幂等回执：首次 accepted，二次 already_on；不支持动作 unsupported
+  const lampEpoch = hub.epoch;
+  const lampOn1 = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_lamp_01',
+      epoch: lampEpoch,
+      target_body: 'lamp_living',
+      resources: ['device.power'],
+      idempotent: true,
+      payload: { action: 'turn_on' },
+    }),
+    t0 + 700,
+  );
+  assert.equal(lampOn1.receipt.status, 'accepted');
+
+  const lampOn2 = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_lamp_02',
+      epoch: lampEpoch,
+      target_body: 'lamp_living',
+      resources: ['device.power'],
+      idempotent: true,
+      payload: { action: 'turn_on' },
+    }),
+    t0 + 800,
+  );
+  assert.equal(lampOn2.receipt.status, 'already_on');
+
+  const lampBad = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_lamp_03',
+      epoch: lampEpoch,
+      target_body: 'lamp_living',
+      resources: ['device.power'],
+      payload: { action: 'wave' },
+    }),
+    t0 + 900,
+  );
+  assert.equal(lampBad.receipt.status, 'unsupported');
+
+  // 7.6 CAS 陈旧状态校验
+  const rStale = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_stale_01',
+      epoch: lampEpoch,
+      target_body: 'lamp_living',
+      resources: ['device.power'],
+      expected_state_version: 1,
+      payload: { action: 'turn_off' },
+    }),
+    t0 + 1000,
+  );
+  assert.equal(rStale.receipt.status, 'stale_state');
+
+  // 7.7 租约超时自动回收（防死锁）
+  const rLease = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_lease_01',
+      epoch: lampEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.arms.left'],
+      ttl_ms: 500,
+      payload: { side: 'left', action: '挥手', actionKey: 'left-挥手' },
+    }),
+    t0 + 1100,
+  );
+  assert.equal(rLease.receipt.status, 'accepted');
+  const rAfterExpire = hub.dispatch(
+    createCommandEnvelope({
+      cmd_id: 'cmd_lease_02',
+      epoch: lampEpoch,
+      target_body: 'vrm_main',
+      resources: ['body.arms.left'],
+      ttl_ms: 500,
+      payload: { side: 'left', action: '挥手', actionKey: 'left-挥手' },
+    }),
+    t0 + 5000,
+  );
+  assert.equal(rAfterExpire.receipt.status, 'accepted', '租约过期后应自动释放，不产生永久 busy');
+
   await engine.gateway.close();
   console.log('SMOKE_TEST_OK', {
     frames: 120,
@@ -119,6 +272,8 @@ async function main() {
     cmdActions: cmdResp.actions,
     chatExpression: chatResp.expression,
     fallbackCount: engine.telemetry.snapshot().fallbackCount,
+    bodies: hub.listManifests().map((m) => m.body_id),
+    snapshotVersion: hub.snapshot().state_version,
   });
 }
 
