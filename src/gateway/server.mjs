@@ -73,7 +73,7 @@ export class AvatarGateway {
       this.motionController.isSpeaking = false;
       for (const act of intents) {
         this.queue.enqueue(act);
-        this.motionController.triggerAction({ actionKey: act.actionKey });
+        this.motionController.triggerAction({ actionKey: act.actionKey, intent: act });
       }
       this.#pushHistory('user', text);
       return {
@@ -119,8 +119,7 @@ export class AvatarGateway {
     this.motionController.setExpression(dlg.expression);
     const chatIntents = [];
     if (dlg.gesture === 'left_wave') {
-      this.motionController.triggerAction({ actionKey: 'left-挥手' });
-      chatIntents.push({
+      const waveIntent = {
         actionKey: 'left-挥手',
         part: 'arm',
         side: 'left',
@@ -130,10 +129,11 @@ export class AvatarGateway {
         speed: 1.0,
         hold: 0,
         delay: 0,
-      });
+      };
+      this.motionController.triggerAction({ actionKey: waveIntent.actionKey, intent: waveIntent });
+      chatIntents.push(waveIntent);
     } else if (dlg.gesture === 'right_wave') {
-      this.motionController.triggerAction({ actionKey: 'right-挥手' });
-      chatIntents.push({
+      const waveIntent = {
         actionKey: 'right-挥手',
         part: 'arm',
         side: 'right',
@@ -143,7 +143,9 @@ export class AvatarGateway {
         speed: 1.0,
         hold: 0,
         delay: 0,
-      });
+      };
+      this.motionController.triggerAction({ actionKey: waveIntent.actionKey, intent: waveIntent });
+      chatIntents.push(waveIntent);
     }
 
     this.#pushHistory('user', text);

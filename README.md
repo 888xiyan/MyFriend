@@ -56,8 +56,9 @@ MyFriend/
     │   ├── schemas.mjs
     │   ├── action_registry.mjs
     │   └── llm_client.mjs
-    ├── decision/              # 第 4 层：微型 MLP、岭回归、技能选择器与 AR(4) 先验
+    ├── decision/              # 第 4 层：意图编码器、微型 MLP、岭回归、技能选择器与 AR(4) 先验
     │   ├── math_net.mjs
+    │   ├── intent_encoder.mjs
     │   ├── body_transition.mjs
     │   ├── heading_model.mjs
     │   ├── base_policy.mjs

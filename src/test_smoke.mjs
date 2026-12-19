@@ -9,6 +9,9 @@ import {
   FRAME_DT,
   createAvatarEngine,
   applyFrameToVRM,
+  INTENT_VECTOR_DIM,
+  encodeIntentVector,
+  expressionToVA,
 } from './index.mjs';
 import { BODY_TRANSITION_SPEC } from './decision/body_transition.mjs';
 import { BASE_POLICY_SPEC } from './decision/base_policy.mjs';
@@ -28,6 +31,35 @@ async function main() {
   );
   assert.equal(BONE_NAMES_53.length, 53, '骨骼数应为 53');
   assert.equal(EXPRESSION_ENUM.length, 13, '情绪枚举数应为 13');
+
+  // 1.1 方案一确定性意图编码器校验（24 维 + VA 坐标 + 存在标志位）
+  const vecExplicitZero = encodeIntentVector({
+    intent: {
+      part: 'arm',
+      side: 'left',
+      actionKey: 'left-向上举过头部',
+      height: 'high',
+      amplitude: 1.0,
+      speed: 1.0,
+      hold: 0,
+      delay: 0,
+    },
+    expression: 'happy',
+  });
+  assert.equal(vecExplicitZero.length, INTENT_VECTOR_DIM);
+  assert.equal(vecExplicitZero[0], 1, 'part=arm one-hot');
+  assert.equal(vecExplicitZero[4], 1, 'side=left one-hot');
+  assert.equal(vecExplicitZero[7], 1, 'action=left-向上举过头部 one-hot');
+  assert.equal(vecExplicitZero[13], 1, 'height=high one-hot');
+  const [happyV, happyA] = expressionToVA('happy');
+  assert.ok(Math.abs(vecExplicitZero[14] - happyV) < 1e-6);
+  assert.ok(Math.abs(vecExplicitZero[15] - happyA) < 1e-6);
+  assert.equal(vecExplicitZero[22], 1, '显式 hold=0 时存在标志位应为 1');
+  assert.equal(vecExplicitZero[23], 1, '显式 delay=0 时存在标志位应为 1');
+
+  const vecMissing = encodeIntentVector({ intent: { part: 'arm', side: 'right' }, expression: 'gentle' });
+  assert.equal(vecMissing[20], 0, '缺失 amplitude 时存在标志位应为 0');
+  assert.equal(vecMissing[22], 0, '缺失 hold 时存在标志位应为 0');
 
   const engine = createAvatarEngine({ useSyntheticAssets: true, enableRuleFallback: true });
 

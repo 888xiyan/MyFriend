@@ -72,8 +72,24 @@ flowchart LR
 | 底座原型转移模型 | `models/body/` | 1 层 MLP，**28,080** 参数（`97 → 192 → 48`） | 过去 2 个原型 token 的 one-hot（97 维） | 48 个动作原型概率，乘以接缝角距惩罚和防重复系数后随机抽取下一个 token | [body_transition.mjs](../src/decision/body_transition.mjs) |
 | 自发朝向模型 | `direction.json` | 岭回归，**205** 参数 | 前后 token、当前 yaw 与历史角速度 | 每 `0.25s` 输出目标朝向 `(sin, cos)` 和相对角速度，积分带动 `hips` 慢慢转身 | [heading_model.mjs](../src/decision/heading_model.mjs) |
 | 底座行为策略 | `models/control/base.json` | 1 层 MLP，**1,103** 参数（`18 → 32 → 15`） | 上次状态 one-hot + 是否休息 / 说话 / 活动强度（18 维，**不吃姿态**） | 15 个状态概率：`0=chat 连续底座` / `1..13=13 段待机` / `14=activity` | [base_policy.mjs](../src/decision/base_policy.mjs) |
-| 局部技能与周期选择器 | `policy/`、`expert.json`、`wave.json`、`timing.json` | 小型 MLP，各 **3.9k – 15k** 参数 | 目标动作语义向量/one-hot + 21 个主干关节当前姿态与角速度（126 维） | 仅在对应动作类内取 `argmax`，选出最顺手的预录片段 ID 和重复周期数 `[1, 2, 3, 4]` | [skill_selector.mjs](../src/decision/skill_selector.mjs) |
-| 角速度自回归先验 | — | AR(4)，**905** 参数 | 最近 4 步角速度历史 | 在低置信度时提供平滑角速度先验 | [ar4_prior.mjs](../src/decision/ar4_prior.mjs) |
+| 局部技能与周期选择器 | `policy/`、`expert.json`、`wave.json`、`timing.json` | 小型 MLP，各 **3.9k – 15k** 参数 | 意图编码器输出的 **24 维定长意图向量** + 21 个主干关节当前姿态与角速度（126 维） | 仅在对应动作类内取 `argmax`，选出最顺手的预录片段 ID 和重复周期数 `[1, 2, 3, 4]` | [intent_encoder.mjs](../src/decision/intent_encoder.mjs)、[skill_selector.mjs](../src/decision/skill_selector.mjs) |
+| AR(4) 角速度自回归先验 | — | AR(4)，**905** 参数 | 最近 4 步角速度历史 | 在低置信度时提供平滑角速度先验 | [ar4_prior.mjs](../src/decision/ar4_prior.mjs) |
+
+### 3.1.1 意图编码器（方案一：确定性拼装，24 维）
+
+位于 [src/decision/intent_encoder.mjs](../src/decision/intent_encoder.mjs)，负责在零训练条件下将防火墙清洗后的 Slot 0/1 字段确定性编码为 `Float32Array(24)`：
+
+| 下标 | 维度 | 字段 | 编码方式 |
+| :--- | :--- | :--- | :--- |
+| `[0..3]` | 4 | `part` | one-hot：`[arm, head, torso, body]` |
+| `[4..6]` | 3 | `side` | one-hot：`[left, right, center]` |
+| `[7..10]` | 4 | `action` | one-hot：`ALLOWED_ACTION_KEYS` 前 4 槽 |
+| `[11..13]` | 3 | `height` | one-hot：`[low, mid, high]` |
+| `[14..15]` | 2 | `expression` | **Valence-Arousal（VA）二维连续坐标** ∈ `[-1, 1]` |
+| `[16..19]` | 4 | `amplitude / speed / hold / delay` | 线性归一化至 `[0, 1]`（缺失填默认值） |
+| `[20..23]` | 4 | 存在标志位 `mask` | `0 / 1`，区分“未传字段”与“显式零值” |
+
+> 后续 **方案二（`texts.bin` 语义查表拼接）** 与 **方案三（轻量投影网络）** 的演进规划见 [docs/plane.md](./plane.md)。
 
 ### 3.2 第二层：真正提供关节数据的轨迹库（`.bin` 查表）
 

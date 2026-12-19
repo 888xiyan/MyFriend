@@ -69,3 +69,9 @@ export function createAvatarEngine(options = {}) {
 
 export * from './assets/schema.mjs';
 export { applyFrameToVRM } from './presentation/vrm_adapter.mjs';
+export {
+  INTENT_VECTOR_DIM,
+  EXPRESSION_VA_MAP,
+  encodeIntentVector,
+  expressionToVA,
+} from './decision/intent_encoder.mjs';

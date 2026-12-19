@@ -61,9 +61,11 @@ export class MotionController {
   }
 
   /** 触发一个经防火墙校验的局部动作 */
-  triggerAction({ actionKey, semanticIndex = 0, cycles = null }) {
+  triggerAction({ actionKey, intent = null, semanticIndex = null, cycles = null }) {
     const coreFeatures = this.#extractCore126Features();
     const chosen = this.skillSelector.select({
+      intent: intent ?? (actionKey ? { actionKey } : null),
+      expression: this.currentExpression,
       semanticIndex,
       coreFeatures126: coreFeatures,
       fallbackKey: actionKey,

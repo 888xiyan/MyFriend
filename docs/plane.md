@@ -2,7 +2,7 @@
 
 本文档规划 MyFriend 从“可运行的六层架构原型”推进到“真本地 Qwen 0.8B + 真动作资产/权重 + 双脚 FK 约束 + 实机演示”的四个阶段。
 
-> 当前进度基线：六层核心模块（[src/](../src/)）、[README.md](../README.md)、[ARCHITECTURE.md](./ARCHITECTURE.md) 与演示页（`127.0.0.1:8769/api/message`）已完成统一并通过零依赖冒烟测试；目前尚未接入真实 `llama-server` 权重、真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重。
+> 当前进度基线：六层核心模块（[src/](../src/)）、方案一确定性意图编码器（[src/decision/intent_encoder.mjs](../src/decision/intent_encoder.mjs)）、[README.md](../README.md)、[ARCHITECTURE.md](./ARCHITECTURE.md) 与演示页（`127.0.0.1:8769/api/message`）已完成统一并通过零依赖冒烟测试；目前尚未接入真实 `llama-server` 权重、真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重。
 
 ---
 
@@ -73,6 +73,31 @@ flowchart LR
 ### 验收标准
 - 每个模型均可由单一脚本复现训练并导出权重 JSON。
 - 参数量与 `ARCHITECTURE.md` 规格一致，加载时通过维度与哈希校验。
+
+---
+
+## 专项演进：意图编码器（方案二 / 方案三）
+
+当前代码已落地 **方案一（确定性拼装，零训练，24 维定长向量）** 于 [src/decision/intent_encoder.mjs](../src/decision/intent_encoder.mjs)（`part`/`side`/`action`/`height` one-hot + 13 情绪二维 VA 坐标 + 4 项线性归一化数值 + 4 位存在标志位）。后续随动作库与数据规模增长按以下两步演进：
+
+### 方案二：语义查表拼接（类似 HAST-SEC 的 `texts.bin`）
+- **触发时机**：动作库从当前白名单扩展到数十~数百个动作短语时。
+- **离线构建**：
+  1. 收集全部标准动作短语/描述；
+  2. 用轻量中文 Embedding 模型编码后，经 **PCA / SVD** 降维到 `16–32` 维并做 **L2 归一化**；
+  3. 导出定长二进制表 `texts.bin`（Float32）、`actionKey → 行号` 索引 JSON 以及 **固定 PCA 投影矩阵**（后续新增动作必须复用同一组基，避免旧向量旋转漂移）。
+- **运行时拼接**：仅将方案一中的 `[7..10] action one-hot` 槽位替换为 `texts.bin` 查表向量，继续保留 `side`、`height`、VA 情绪、归一化数值与存在标志位。
+- **验收标准**：
+  - 实时 20Hz 进程不加载 Embedding 模型，仅做内存查表；
+  - 新增动作名时不改变输入向量长度与下游 MLP 输入层维度。
+
+### 方案三：轻量投影网络（对齐投影）
+- **触发时机**：积累足够多成对的“意图 + 当时姿态 → 最优动作片段/周期”数据之后。
+- **网络结构**：在方案一/二产出的定长向量后接一层极小投影头：`Linear(inDim, 32)`（或 `Linear → GELU/ReLU → Linear`）+ `LayerNorm / L2Norm`，将离散/连续/语义异构特征映射到与动作特征对齐的统一潜空间。
+- **训练方式**：可采用对比学习（InfoNCE / Cosine 相似度）或直接挂在 [skill_selector.mjs](../src/decision/skill_selector.mjs) 前端端到端联合训练。
+- **验收标准**：
+  - 相比方案一/二，在验证集上的片段选择准确率或接缝平滑度有可量化提升；
+  - 未积累成对数据前不启用随机投影，避免破坏原有正交与 VA 连续结构。
 
 ---
 
