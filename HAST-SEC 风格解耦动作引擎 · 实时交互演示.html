@@ -1,0 +1,2238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HAST-SEC 风格解耦动作引擎 · 实时交互演示</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/",
+      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #080b12;
+      --panel: #0f1420;
+      --panel-2: #151c2c;
+      --border: #232d42;
+      --text: #e2e8f0;
+      --muted: #8b9bb4;
+      --cyan: #38bdf8;
+      --violet: #a78bfa;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      overflow: hidden;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 14px;
+      background: rgba(15, 20, 32, 0.94);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .badge .label { color: var(--muted); font-family: var(--font-sans); }
+    .badge.cyan { border-color: rgba(56, 189, 248, 0.4); color: var(--cyan); }
+    .badge.emerald { border-color: rgba(52, 211, 153, 0.4); color: var(--emerald); }
+    .badge.amber { border-color: rgba(251, 191, 36, 0.4); color: var(--amber); }
+    .badge.violet { border-color: rgba(167, 139, 250, 0.4); color: var(--violet); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #1c2539; border-color: #354563; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #fff;
+    }
+    .btn-primary:hover { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
+    .btn-sm { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+
+    /* Main Layout */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.38fr) minmax(360px, 0.92fr);
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* 3D Viewport */
+    .viewport-wrap {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background: radial-gradient(ellipse at 50% 35%, #162038 0%, #0a0f1a 60%, #06090f 100%);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+    }
+    #gl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    .vp-overlay-top {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      gap: 8px;
+    }
+    .vp-chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .vp-pill {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(15, 20, 32, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(8px);
+      font-size: 11px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .vp-pill strong { color: var(--text); font-weight: 600; }
+
+    .vp-presets {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .preset-btn {
+      pointer-events: auto;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(15, 20, 32, 0.82);
+      backdrop-filter: blur(8px);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .preset-btn:hover {
+      border-color: var(--cyan);
+      background: rgba(14, 165, 233, 0.2);
+      color: #fff;
+    }
+    .preset-btn.active {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.28);
+      color: #fff;
+    }
+
+    .drop-hint {
+      position: absolute;
+      inset: 12px;
+      border: 2px dashed var(--cyan);
+      border-radius: 14px;
+      background: rgba(8, 15, 28, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .drop-hint.visible { display: flex; }
+    .drop-hint strong { font-size: 16px; color: var(--cyan); }
+
+    /* Right Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--panel);
+      overflow-y: auto;
+      padding: 10px 12px;
+      gap: 10px;
+    }
+    .sidebar::-webkit-scrollbar { width: 6px; }
+    .sidebar::-webkit-scrollbar-thumb { background: #263147; border-radius: 3px; }
+
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-meta {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Mode Toggle */
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .mode-opt {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .mode-opt.active {
+      background: #1e293b;
+      color: var(--cyan);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Command input */
+    .cmd-row {
+      display: flex;
+      gap: 6px;
+    }
+    .cmd-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.14s;
+    }
+    .cmd-input:focus { border-color: var(--cyan); }
+    .cmd-input::placeholder { color: #56667f; }
+
+    .reply-box {
+      background: rgba(8, 11, 18, 0.65);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .reply-text {
+      font-size: 12px;
+      color: #dbeafe;
+      line-height: 1.4;
+    }
+    .expr-tag {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(167, 139, 250, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: var(--violet);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .json-pre {
+      background: #070a10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.4;
+      color: #cbd5e1;
+      max-height: 165px;
+      overflow: auto;
+      white-space: pre;
+      tab-size: 2;
+    }
+    .j-key { color: #7dd3fc; }
+    .j-str { color: #86efac; }
+    .j-num { color: #fcd34d; }
+    .j-bool { color: #f9a8d4; }
+    .j-null { color: #94a3b8; }
+
+    /* Telemetry Charts */
+    .chart-block {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .chart-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 4px; }
+    .leg-swatch {
+      width: 9px;
+      height: 3px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .telemetry-canvas {
+      width: 100%;
+      height: 76px;
+      display: block;
+      background: #070a10;
+      border: 1px solid #1d2536;
+      border-radius: 6px;
+    }
+
+    /* Collapsible Local LLM Guide */
+    .guide-drawer {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 12, 0.72);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .guide-drawer.open { display: flex; }
+    .guide-modal {
+      width: 100%;
+      max-width: 720px;
+      max-height: 86vh;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .guide-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .guide-head h3 { font-size: 14px; font-weight: 600; }
+    .guide-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .code-box {
+      background: #06090f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .notice-bar {
+      font-size: 11px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: var(--amber);
+      display: none;
+    }
+    .notice-bar.show { display: block; }
+    .notice-bar.ok {
+      background: rgba(52, 211, 153, 0.12);
+      border-color: rgba(52, 211, 153, 0.35);
+      color: var(--emerald);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid var(--cyan);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 60;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 960px) {
+      html, body { overflow: auto; height: auto; }
+      .app-shell { height: auto; min-height: 100vh; }
+      .workspace { grid-template-columns: 1fr; overflow: visible; }
+      .viewport-wrap { height: 56vh; min-height: 360px; border-right: none; border-bottom: 1px solid var(--border); }
+      .sidebar { overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-title">HAST-SEC 风格解耦动作引擎</div>
+          <div class="brand-sub">Clean-Room · 20Hz 固定步长 · 四元数混合 · 意图协议</div>
+        </div>
+      </div>
+
+      <div class="status-strip">
+        <span class="badge cyan"><span class="label">基础状态</span><span id="stat-base">idle</span></span>
+        <span class="badge violet"><span class="label">意图队列</span><span id="stat-queue">0</span></span>
+        <span class="badge amber"><span class="label">规划延迟</span><span id="stat-plan-ms">0.0 ms</span></span>
+        <span class="badge emerald"><span class="label">20Hz 求解</span><span id="stat-step-ms">0.00 ms</span></span>
+      </div>
+
+      <div class="header-actions">
+        <input type="file" id="vrm-file-input" accept=".vrm" hidden />
+        <button class="btn btn-sm" id="btn-upload-vrm">上传 .vrm</button>
+        <button class="btn btn-sm" id="btn-reset-rig" title="恢复内置程序化人偶">默认人偶</button>
+        <button class="btn btn-sm" id="btn-open-guide">本地接入 llama-server (0.8B)</button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- 3D Viewport -->
+      <section class="viewport-wrap" id="viewport-wrap">
+        <canvas id="gl-canvas"></canvas>
+
+        <div class="vp-overlay-top">
+          <div class="vp-chip-group">
+            <div class="vp-pill">模型：<strong id="rig-label">内置程序化人偶</strong></div>
+            <div class="vp-pill">表情：<strong id="expr-label">neutral</strong></div>
+            <div class="vp-pill">渲染：<strong id="fps-label">60 fps</strong></div>
+          </div>
+          <div class="vp-chip-group">
+            <button class="btn btn-sm" id="cam-full">全身</button>
+            <button class="btn btn-sm" id="cam-upper">上半身</button>
+            <button class="btn btn-sm" id="cam-reset">重置视角</button>
+          </div>
+        </div>
+
+        <div class="vp-presets" id="preset-bar">
+          <button class="preset-btn" data-cmd="举起右手挥手">挥右手</button>
+          <button class="preset-btn" data-cmd="左手举过头顶然后放下">举左手过头</button>
+          <button class="preset-btn" data-cmd="双手前平举">双手前平举</button>
+          <button class="preset-btn" data-cmd="抬右腿">抬右腿</button>
+          <button class="preset-btn" data-cmd="抬左腿">抬左腿</button>
+          <button class="preset-btn" data-cmd="点头">点头</button>
+          <button class="preset-btn" data-cmd="摇头">摇头</button>
+          <button class="preset-btn" data-cmd="你好呀，今天开心吗">开心聊天</button>
+          <button class="preset-btn" data-cmd="活动一下身体">活动状态</button>
+          <button class="preset-btn" data-cmd="休息一下">休息放松</button>
+          <button class="preset-btn" data-cmd="放下手臂回到待机">放下归位</button>
+        </div>
+
+        <div class="drop-hint" id="drop-hint">
+          <strong>释放以加载本地 .vrm 模型</strong>
+          <span style="color:var(--muted);font-size:12px;">将自动复用相同的归一化骨骼与 13 组表情映射</span>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Planner + Telemetry -->
+      <aside class="sidebar">
+        <!-- Control / Intent Planner -->
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">意图规划与控制协议 (Decoupled Layer)</div>
+            <span class="card-meta" id="active-tracks-meta">tracks: 0</span>
+          </div>
+
+          <div class="mode-switch" role="tablist" aria-label="解析模式">
+            <button class="mode-opt active" id="mode-builtin" type="button">内置即时解析器（默认）</button>
+            <button class="mode-opt" id="mode-llm" type="button">本地 LLM Hook (:8769)</button>
+          </div>
+
+          <div class="notice-bar" id="llm-notice"></div>
+
+          <form class="cmd-row" id="cmd-form">
+            <input
+              type="text"
+              class="cmd-input"
+              id="cmd-input"
+              placeholder="输入中文/英文指令，如：举起右手挥手 / lift left leg"
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary" id="btn-send">发送指令</button>
+          </form>
+
+          <div class="reply-box">
+            <div class="reply-text" id="reply-text">你好！我已就绪。可以输入自然语言指令，或点击画面下方的快捷动作按钮。</div>
+            <span class="expr-tag" id="reply-expr">neutral</span>
+          </div>
+
+          <div>
+            <div class="card-header" style="margin-bottom:4px;">
+              <span class="card-meta">实时解析 JSON Schema</span>
+              <button class="btn btn-sm" id="btn-copy-json" type="button">复制 JSON</button>
+            </div>
+            <pre class="json-pre" id="json-output">{}</pre>
+          </div>
+        </section>
+
+        <!-- 10Hz / 15s Telemetry Dashboard -->
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">实时运动遥测 (10Hz / 15s 滑窗)</div>
+            <span class="card-meta" id="sample-meta">150 pts</span>
+          </div>
+
+          <div class="chart-block">
+            <div class="chart-label-row">
+              <span>1. 平均角速度 (deg/s)</span>
+              <div class="chart-legend">
+                <span class="leg-item"><i class="leg-swatch" style="background:#fbbf24;"></i>原始目标</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#38bdf8;"></i>平滑输出</span>
+                <span id="val-vel" style="color:var(--cyan);">0.0</span>
+              </div>
+            </div>
+            <canvas class="telemetry-canvas" id="chart-vel"></canvas>
+          </div>
+
+          <div class="chart-block">
+            <div class="chart-label-row">
+              <span>2. 手部相对髋部高度 (cm)</span>
+              <div class="chart-legend">
+                <span class="leg-item"><i class="leg-swatch" style="background:#a78bfa;"></i>左手</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#38bdf8;"></i>右手</span>
+                <span id="val-hand" style="color:var(--text);">L:0 R:0</span>
+              </div>
+            </div>
+            <canvas class="telemetry-canvas" id="chart-hand"></canvas>
+          </div>
+
+          <div class="chart-block">
+            <div class="chart-label-row">
+              <span>3. 活动局部轨道遮罩权重 (0~1)</span>
+              <div class="chart-legend">
+                <span class="leg-item"><i class="leg-swatch" style="background:#a78bfa;"></i>左臂</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#38bdf8;"></i>右臂</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#34d399;"></i>腿部</span>
+              </div>
+            </div>
+            <canvas class="telemetry-canvas" id="chart-mask"></canvas>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Local LLM Integration Guide Modal -->
+  <div class="guide-drawer" id="guide-drawer" aria-hidden="true">
+    <div class="guide-modal">
+      <div class="guide-head">
+        <h3>本地接入 llama-server (Qwen 0.8B · --parallel 2)</h3>
+        <button class="btn btn-sm" id="btn-close-guide" type="button">关闭</button>
+      </div>
+      <div class="guide-body">
+        <p>当你在本地浏览器打开此 <code>index.html</code> 时，可切换右侧模式到 <strong>本地 LLM Hook (:8769)</strong>，将自然语言指令转发给本地 Node.js 代理（建议启动 <code>llama-server -m qwen-0.8b.gguf --port 8080 --parallel 2</code>，同时并发槽位 0 做动作 JSON 规划、槽位 1 做对话回复）。</p>
+        <div>
+          <strong>1. 请求/响应契约 (POST <code>http://127.0.0.1:8769/api/plan</code>)</strong>
+          <div class="code-box">// Request Body
+{
+  "message": "举起右手挥手",
+  "current_state": "idle",
+  "active_intents": []
+}
+
+// Response Body (本引擎原生 JSON Schema)
+{
+  "operation": "command",
+  "base": { "state": "chat", "intensity": 0.65, "rest": false },
+  "intents": [
+    {
+      "part": "arm", "side": "right", "action": "wave",
+      "height": "high", "strength": 0.9, "speed": 1.1,
+      "hold": 2.6, "delay": 0.0
+    }
+  ],
+  "reply": "嗨！很高兴见到你，给你挥挥手～",
+  "expression": "happy",
+  "gesture": "wave",
+  "engagement": 0.9
+}</div>
+        </div>
+        <div>
+          <strong>2. 极简 Node.js 双槽并发代理示例 (<code>server.mjs</code>)</strong>
+          <div class="code-box">import http from 'node:http';
+
+const LLAMA_URL = 'http://127.0.0.1:8080/v1/chat/completions';
+
+async function callSlot(slotId, system, user, jsonMode = false) {
+  const res = await fetch(LLAMA_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id_slot: slotId,
+      temperature: jsonMode ? 0.1 : 0.7,
+      response_format: jsonMode ? { type: 'json_object' } : undefined,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ]
+    })
+  });
+  const data = await res.json();
+  return data.choices[0].message.content;
+}
+
+http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.end();
+  if (req.url === '/api/plan' && req.method === 'POST') {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const { message, current_state } = JSON.parse(raw);
+
+    // 双槽并行: Slot 0 产出结构化意图 JSON, Slot 1 生成自然回复
+    const [planRaw, replyText] = await Promise.all([
+      callSlot(0, '你是动作规划器，仅输出符合 operation/base/intents/expression/gesture/engagement 的 JSON。', message, true),
+      callSlot(1, `你是 3D 虚拟伙伴，当前状态 ${current_state}，用简洁可爱的中文回复。`, message, false)
+    ]);
+    const plan = JSON.parse(planRaw);
+    plan.reply = replyText.trim();
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(plan));
+  }
+}).listen(8769, '127.0.0.1', () => console.log('Proxy listening on :8769'));</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+    // =========================================================================
+    // 0. CONSTANTS & SHARED MATH HELPERS
+    // =========================================================================
+    const FIXED_DT = 0.05; // 20Hz simulation step
+    const TELEMETRY_HZ = 10;
+    const TELEMETRY_WINDOW_SEC = 15;
+    const MAX_SAMPLES = TELEMETRY_HZ * TELEMETRY_WINDOW_SEC; // 150 points
+    const RAD2DEG = 180 / Math.PI;
+
+    const BONE_NAMES = [
+      'hips', 'spine', 'chest', 'neck', 'head',
+      'leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand',
+      'rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand',
+      'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
+      'rightUpperLeg', 'rightLowerLeg', 'rightFoot'
+    ];
+
+    // Cut-off frequencies (Hz) for critically damped tangent-space smoothing
+    const BONE_CUTOFF_HZ = {
+      hips: 2.4, spine: 2.6, chest: 2.6,
+      neck: 4.5, head: 5.0,
+      leftShoulder: 3.5, rightShoulder: 3.5,
+      leftUpperArm: 4.2, rightUpperArm: 4.2,
+      leftLowerArm: 4.6, rightLowerArm: 4.6,
+      leftHand: 5.8, rightHand: 5.8,
+      leftUpperLeg: 3.2, rightUpperLeg: 3.2,
+      leftLowerLeg: 3.6, rightLowerLeg: 3.6,
+      leftFoot: 4.0, rightFoot: 4.0
+    };
+
+    // Anatomical Euler clamps (radians) in VRM 1.0 normalized local space
+    const JOINT_LIMITS = {
+      spine:         { x: [-0.45, 0.55], y: [-0.55, 0.55], z: [-0.35, 0.35] },
+      chest:         { x: [-0.35, 0.45], y: [-0.45, 0.45], z: [-0.30, 0.30] },
+      neck:          { x: [-0.65, 0.65], y: [-0.85, 0.85], z: [-0.45, 0.45] },
+      head:          { x: [-0.65, 0.65], y: [-1.05, 1.05], z: [-0.45, 0.45] },
+      leftUpperArm:  { x: [-1.4, 1.4],   y: [-1.5, 1.6],   z: [-1.58, 1.68] },
+      rightUpperArm: { x: [-1.4, 1.4],   y: [-1.6, 1.5],   z: [-1.68, 1.58] },
+      leftLowerArm:  { x: [-0.35, 0.35], y: [-2.45, 0.15], z: [-1.35, 1.35] },
+      rightLowerArm: { x: [-0.35, 0.35], y: [-0.15, 2.45], z: [-1.35, 1.35] },
+      leftUpperLeg:  { x: [-1.95, 0.65], y: [-0.55, 0.55], z: [-0.25, 0.65] },
+      rightUpperLeg: { x: [-1.95, 0.65], y: [-0.55, 0.55], z: [-0.65, 0.25] },
+      leftLowerLeg:  { x: [-0.05, 2.15], y: [-0.25, 0.25], z: [-0.15, 0.15] },
+      rightLowerLeg: { x: [-0.05, 2.15], y: [-0.25, 0.25], z: [-0.15, 0.15] }
+    };
+
+    // 13 VRM Expression Preset mapping from semantic expressions
+    const VRM_13_PRESETS = [
+      'neutral', 'happy', 'angry', 'sad', 'relaxed', 'surprised',
+      'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'lookUp'
+    ];
+    const SEMANTIC_EXPR_MAP = {
+      neutral:   { neutral: 1 },
+      friendly:  { happy: 0.45, relaxed: 0.55 },
+      happy:     { happy: 0.95, ee: 0.25 },
+      surprised: { surprised: 0.95, oh: 0.35 },
+      confused:  { surprised: 0.35, ou: 0.2, sad: 0.25 },
+      shy:       { happy: 0.3, relaxed: 0.5, ih: 0.15 },
+      angry:     { angry: 0.9, aa: 0.2 },
+      sad:       { sad: 0.9 },
+      pout:      { angry: 0.45, ou: 0.55, sad: 0.2 }
+    };
+
+    function quinticSmootherstep(t) {
+      const u = Math.max(0, Math.min(1, t));
+      return u * u * u * (10 - 15 * u + 6 * u * u);
+    }
+
+    function gapScaledFade(maxAngleGapRad) {
+      return Math.max(0.5, 1.875 * (maxAngleGapRad / 2.5));
+    }
+
+    function eulerToQuat(x, y, z, order = 'XYZ') {
+      return new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, order));
+    }
+
+    function createIdentityPose() {
+      const p = {};
+      for (const name of BONE_NAMES) p[name] = new THREE.Quaternion();
+      return p;
+    }
+
+    function clonePose(src) {
+      const dst = {};
+      for (const name of BONE_NAMES) dst[name] = src[name].clone();
+      return dst;
+    }
+
+    function copyPose(dst, src) {
+      for (const name of BONE_NAMES) dst[name].copy(src[name]);
+    }
+
+    function quatAngleDiff(a, b) {
+      const d = Math.min(1, Math.abs(a.dot(b)));
+      return 2 * Math.acos(d);
+    }
+
+    // Logarithm map: unit quaternion -> rotation vector (tangent space R^3)
+    const _tmpQ = new THREE.Quaternion();
+    const _tmpE = new THREE.Euler(0, 0, 0, 'XYZ');
+    function quatErrorToRotVec(current, target, outVec) {
+      _tmpQ.copy(target).multiply(_tmpQ2.copy(current).invert());
+      if (_tmpQ.w < 0) {
+        _tmpQ.set(-_tmpQ.x, -_tmpQ.y, -_tmpQ.z, -_tmpQ.w);
+      }
+      const sinHalf = Math.hypot(_tmpQ.x, _tmpQ.y, _tmpQ.z);
+      if (sinHalf < 1e-6) {
+        outVec.set(0, 0, 0);
+        return;
+      }
+      const angle = 2 * Math.atan2(sinHalf, Math.min(1, _tmpQ.w));
+      const s = angle / sinHalf;
+      outVec.set(_tmpQ.x * s, _tmpQ.y * s, _tmpQ.z * s);
+    }
+    const _tmpQ2 = new THREE.Quaternion();
+    const _tmpAxis = new THREE.Vector3();
+
+    function applyRotVecDelta(q, rotVec) {
+      const angle = rotVec.length();
+      if (angle < 1e-7) return;
+      _tmpAxis.copy(rotVec).divideScalar(angle);
+      _tmpQ.setFromAxisAngle(_tmpAxis, angle);
+      q.premultiply(_tmpQ).normalize();
+    }
+
+    function clampBoneQuat(name, q) {
+      const lim = JOINT_LIMITS[name];
+      if (!lim) return;
+      _tmpE.setFromQuaternion(q, 'XYZ');
+      _tmpE.x = Math.max(lim.x[0], Math.min(lim.x[1], _tmpE.x));
+      _tmpE.y = Math.max(lim.y[0], Math.min(lim.y[1], _tmpE.y));
+      _tmpE.z = Math.max(lim.z[0], Math.min(lim.z[1], _tmpE.z));
+      q.setFromEuler(_tmpE);
+    }
+
+    // =========================================================================
+    // 1. THREE.JS SCENE & BUILT-IN PROCEDURAL HUMANOID (VRM 1.0 COORDINATE MATCH)
+    // =========================================================================
+    const canvas = document.getElementById('gl-canvas');
+    const viewportWrap = document.getElementById('viewport-wrap');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0a0f1a, 0.085);
+
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 50);
+    camera.position.set(0.35, 1.38, 3.15);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.96, 0);
+    controls.minDistance = 0.85;
+    controls.maxDistance = 6.5;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.update();
+
+    // Studio Lighting
+    scene.add(new THREE.HemisphereLight(0xb8d4ff, 0x1a2234, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(2.5, 4.2, 3.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 12;
+    const d = 1.8;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d + 0.5;
+    keyLight.shadow.camera.bottom = -0.5;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.1);
+    rimLight.position.set(-2.4, 2.6, -2.5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xa78bfa, 0.55);
+    fillLight.position.set(-2.0, 1.2, 2.0);
+    scene.add(fillLight);
+
+    // Subtle Grid Floor
+    const floorGeo = new THREE.CircleGeometry(7, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x0d1320,
+      roughness: 0.82,
+      metalness: 0.18
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(10, 20, 0x264366, 0x162235);
+    grid.position.y = 0.002;
+    scene.add(grid);
+
+    const ringGeo = new THREE.RingGeometry(0.46, 0.485, 64);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.004;
+    scene.add(ring);
+
+    // Build procedural stylized humanoid using exact VRM 1.0 T-pose local axes
+    function buildProceduralHumanoid() {
+      const root = new THREE.Group();
+      const bones = {};
+
+      const shellMat = new THREE.MeshStandardMaterial({ color: 0xdbe5f4, roughness: 0.34, metalness: 0.08 });
+      const darkMat  = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.35 });
+      const jointMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.45 });
+      const glowCyan = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.9, roughness: 0.25 });
+      const skinMat  = new THREE.MeshStandardMaterial({ color: 0xf6dfd4, roughness: 0.52, metalness: 0.02 });
+      const hairMat  = new THREE.MeshStandardMaterial({ color: 0x1e2b45, roughness: 0.48, metalness: 0.15 });
+      const eyeMat   = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 });
+      const pupilMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+      const blushMat = new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.0 });
+      const mouthMat = new THREE.MeshStandardMaterial({ color: 0xd96b78, roughness: 0.5 });
+
+      const addMesh = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.rotation.set(rx, ry, rz);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      };
+
+      const makeBone = (name, parent, x, y, z) => {
+        const g = new THREE.Group();
+        g.name = name;
+        g.position.set(x, y, z);
+        parent.add(g);
+        bones[name] = g;
+        return g;
+      };
+
+      // Hips at y = 0.90m (character faces +Z, left is +X, right is -X)
+      const hips = makeBone('hips', root, 0, 0.90, 0);
+      addMesh(hips, new THREE.CapsuleGeometry(0.115, 0.08, 8, 16), darkMat, 0, 0.01, 0, 0, 0, Math.PI / 2);
+
+      // Spine & Chest
+      const spine = makeBone('spine', hips, 0, 0.09, 0);
+      addMesh(spine, new THREE.CylinderGeometry(0.098, 0.105, 0.16, 16), darkMat, 0, 0.075, 0);
+
+      const chest = makeBone('chest', spine, 0, 0.15, 0);
+      addMesh(chest, new THREE.CapsuleGeometry(0.125, 0.14, 10, 18), shellMat, 0, 0.13, 0, 0, 0, 0);
+      // Chest accent ring
+      addMesh(chest, new THREE.TorusGeometry(0.092, 0.008, 8, 28), glowCyan, 0, 0.21, 0.075, 0.25, 0, 0);
+      // Subtle collar
+      addMesh(chest, new THREE.CylinderGeometry(0.07, 0.105, 0.055, 16), darkMat, 0, 0.275, 0);
+
+      // Neck & Head
+      const neck = makeBone('neck', chest, 0, 0.295, 0);
+      addMesh(neck, new THREE.CylinderGeometry(0.044, 0.05, 0.085, 12), skinMat, 0, 0.04, 0);
+
+      const head = makeBone('head', neck, 0, 0.085, 0);
+      addMesh(head, new THREE.SphereGeometry(0.128, 24, 20), skinMat, 0, 0.115, 0.005);
+      // Stylized hair cap
+      addMesh(head, new THREE.SphereGeometry(0.134, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat, 0, 0.126, -0.012, -0.18, 0, 0);
+      // Side bangs
+      addMesh(head, new THREE.CapsuleGeometry(0.036, 0.095, 6, 10), hairMat, 0.112, 0.08, 0.02, 0.1, 0, -0.15);
+      addMesh(head, new THREE.CapsuleGeometry(0.036, 0.095, 6, 10), hairMat, -0.112, 0.08, 0.02, 0.1, 0, 0.15);
+      // Headset accent ears
+      addMesh(head, new THREE.CylinderGeometry(0.038, 0.038, 0.028, 16), darkMat, 0.132, 0.115, 0, 0, 0, Math.PI / 2);
+      addMesh(head, new THREE.CylinderGeometry(0.038, 0.038, 0.028, 16), darkMat, -0.132, 0.115, 0, 0, 0, Math.PI / 2);
+      addMesh(head, new THREE.TorusGeometry(0.028, 0.005, 8, 20), glowCyan, 0.145, 0.115, 0, 0, Math.PI / 2, 0);
+      addMesh(head, new THREE.TorusGeometry(0.028, 0.005, 8, 20), glowCyan, -0.145, 0.115, 0, 0, Math.PI / 2, 0);
+
+      // Facial Expression Meshes
+      const leftEyeGroup = new THREE.Group();
+      leftEyeGroup.position.set(0.044, 0.118, 0.116);
+      head.add(leftEyeGroup);
+      addMesh(leftEyeGroup, new THREE.SphereGeometry(0.021, 14, 12), eyeMat, 0, 0, 0);
+      addMesh(leftEyeGroup, new THREE.SphereGeometry(0.009, 10, 10), pupilMat, 0.004, 0.005, 0.017);
+
+      const rightEyeGroup = new THREE.Group();
+      rightEyeGroup.position.set(-0.044, 0.118, 0.116);
+      head.add(rightEyeGroup);
+      addMesh(rightEyeGroup, new THREE.SphereGeometry(0.021, 14, 12), eyeMat, 0, 0, 0);
+      addMesh(rightEyeGroup, new THREE.SphereGeometry(0.009, 10, 10), pupilMat, -0.004, 0.005, 0.017);
+
+      const leftBrow = addMesh(head, new THREE.BoxGeometry(0.038, 0.008, 0.008), hairMat, 0.044, 0.155, 0.118);
+      const rightBrow = addMesh(head, new THREE.BoxGeometry(0.038, 0.008, 0.008), hairMat, -0.044, 0.155, 0.118);
+
+      const mouth = addMesh(head, new THREE.CapsuleGeometry(0.007, 0.03, 6, 10), mouthMat, 0, 0.068, 0.122, 0, 0, Math.PI / 2);
+
+      const leftBlush = addMesh(head, new THREE.CircleGeometry(0.022, 16), blushMat, 0.074, 0.088, 0.106, 0, 0.42, 0);
+      const rightBlush = addMesh(head, new THREE.CircleGeometry(0.022, 16), blushMat, -0.074, 0.088, 0.106, 0, -0.42, 0);
+
+      // Arms built in T-pose along +X (left) and -X (right)
+      const buildArm = (side) => {
+        const s = side === 'left' ? 1 : -1;
+        const shoulder = makeBone(`${side}Shoulder`, chest, s * 0.11, 0.235, 0);
+        addMesh(shoulder, new THREE.SphereGeometry(0.042, 12, 12), jointMat, s * 0.04, 0, 0);
+
+        const upperArm = makeBone(`${side}UpperArm`, shoulder, s * 0.075, 0, 0);
+        addMesh(upperArm, new THREE.CapsuleGeometry(0.038, 0.185, 8, 12), shellMat, s * 0.125, 0, 0, 0, 0, Math.PI / 2);
+
+        const lowerArm = makeBone(`${side}LowerArm`, upperArm, s * 0.26, 0, 0);
+        addMesh(lowerArm, new THREE.SphereGeometry(0.034, 12, 12), jointMat, 0, 0, 0);
+        addMesh(lowerArm, new THREE.CapsuleGeometry(0.033, 0.175, 8, 12), shellMat, s * 0.12, 0, 0, 0, 0, Math.PI / 2);
+        addMesh(lowerArm, new THREE.TorusGeometry(0.034, 0.006, 8, 18), glowCyan, s * 0.21, 0, 0, 0, Math.PI / 2, 0);
+
+        const hand = makeBone(`${side}Hand`, lowerArm, s * 0.245, 0, 0);
+        addMesh(hand, new THREE.SphereGeometry(0.034, 12, 12), skinMat, s * 0.038, 0, 0);
+      };
+      buildArm('left');
+      buildArm('right');
+
+      // Legs built straight down along -Y
+      const buildLeg = (side) => {
+        const s = side === 'left' ? 1 : -1;
+        const upperLeg = makeBone(`${side}UpperLeg`, hips, s * 0.092, -0.02, 0);
+        addMesh(upperLeg, new THREE.SphereGeometry(0.052, 12, 12), jointMat, 0, 0, 0);
+        addMesh(upperLeg, new THREE.CapsuleGeometry(0.054, 0.30, 8, 14), darkMat, 0, -0.21, 0);
+
+        const lowerLeg = makeBone(`${side}LowerLeg`, upperLeg, 0, -0.415, 0);
+        addMesh(lowerLeg, new THREE.SphereGeometry(0.045, 12, 12), jointMat, 0, 0, 0);
+        addMesh(lowerLeg, new THREE.CapsuleGeometry(0.044, 0.29, 8, 14), shellMat, 0, -0.20, 0);
+
+        const foot = makeBone(`${side}Foot`, lowerLeg, 0, -0.415, 0);
+        addMesh(foot, new THREE.BoxGeometry(0.088, 0.052, 0.17), darkMat, 0, -0.022, 0.045);
+        addMesh(foot, new THREE.BoxGeometry(0.09, 0.012, 0.172), glowCyan, 0, -0.044, 0.045);
+      };
+      buildLeg('left');
+      buildLeg('right');
+
+      return {
+        type: 'procedural',
+        root,
+        bones,
+        face: { leftEyeGroup, rightEyeGroup, leftBrow, rightBrow, mouth, blushMat }
+      };
+    }
+
+    let currentRig = buildProceduralHumanoid();
+    scene.add(currentRig.root);
+    let currentVrm = null;
+
+    // Optional VRM Drag/Drop & File Upload Adapter
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
+
+    function disposeCurrentRig() {
+      if (currentRig?.root) scene.remove(currentRig.root);
+      if (currentVrm) {
+        VRMUtils.deepDispose(currentVrm.scene);
+        currentVrm = null;
+      }
+    }
+
+    function restoreDefaultRig() {
+      disposeCurrentRig();
+      currentRig = buildProceduralHumanoid();
+      scene.add(currentRig.root);
+      document.getElementById('rig-label').textContent = '内置程序化人偶';
+      showToast('已恢复默认程序化人偶');
+    }
+
+    async function loadVRMFile(file) {
+      if (!file || !file.name.toLowerCase().endsWith('.vrm')) {
+        showToast('请选择有效的 .vrm 模型文件');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        showToast(`正在加载 ${file.name}...`);
+        const gltf = await gltfLoader.loadAsync(url);
+        const vrm = gltf.userData.vrm;
+        if (!vrm) throw new Error('文件中未检测到 VRM 元数据');
+
+        if (vrm.meta?.metaVersion === '0') {
+          VRMUtils.rotateVRM0(vrm);
+        }
+        vrm.scene.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+
+        const bones = {};
+        for (const name of BONE_NAMES) {
+          const node = vrm.humanoid?.getNormalizedBoneNode(name);
+          if (node) bones[name] = node;
+        }
+
+        disposeCurrentRig();
+        currentVrm = vrm;
+        currentRig = { type: 'vrm', root: vrm.scene, bones, vrm };
+        scene.add(vrm.scene);
+
+        document.getElementById('rig-label').textContent = file.name.slice(0, 18);
+        showToast(`已成功加载 VRM：${file.name}`);
+      } catch (err) {
+        console.error('VRM load error:', err);
+        showToast(`VRM 加载失败：${err.message || '未知错误'}`);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    // =========================================================================
+    // 2. 20Hz FIXED-TIMESTEP MOTION & BLENDING ENGINE
+    // =========================================================================
+    const engine = {
+      simTime: 0,
+      baseState: 'idle',
+      baseIntensity: 0.55,
+      baseBlendPose: createIdentityPose(),
+
+      expression: 'neutral',
+      exprWeights: Object.fromEntries(VRM_13_PRESETS.map((k) => [k, 0])),
+      blinkTimer: 2.6,
+      blinkProgress: 0,
+
+      // Local non-accumulating tracks
+      tracks: [],
+      nextTrackId: 1,
+
+      // Pipeline pose buffers
+      rawTargetPose: createIdentityPose(),
+      prevPose: createIdentityPose(),
+      currPose: createIdentityPose(),
+      angVel: Object.fromEntries(BONE_NAMES.map((k) => [k, new THREE.Vector3()])),
+      prevRawPose: createIdentityPose(),
+
+      // Metrics
+      lastStepMs: 0,
+      lastRawVelDeg: 0,
+      lastSmoothVelDeg: 0,
+      lastLeftHandCm: 0,
+      lastRightHandCm: 0,
+      maskWeights: { leftArm: 0, rightArm: 0, legs: 0 },
+
+      // 10Hz Telemetry ring buffer (15s = 150 pts)
+      telemetryTickCounter: 0,
+      history: {
+        rawVel: new Array(MAX_SAMPLES).fill(0),
+        smoothVel: new Array(MAX_SAMPLES).fill(0),
+        leftHandCm: new Array(MAX_SAMPLES).fill(0),
+        rightHandCm: new Array(MAX_SAMPLES).fill(0),
+        leftArmMask: new Array(MAX_SAMPLES).fill(0),
+        rightArmMask: new Array(MAX_SAMPLES).fill(0),
+        legsMask: new Array(MAX_SAMPLES).fill(0)
+      }
+    };
+
+    // Bone mask definitions
+    const BONE_MASKS = {
+      leftArm:  ['leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand'],
+      rightArm: ['rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand'],
+      leftLeg:  ['leftUpperLeg', 'leftLowerLeg', 'leftFoot'],
+      rightLeg: ['rightUpperLeg', 'rightLowerLeg', 'rightFoot'],
+      head:     ['neck', 'head']
+    };
+
+    // Target pose generators (VRM 1.0 normalized T-pose conventions)
+    // Left arm along +X: rotZ = -1.36 is straight down, rotZ = 0 is horizontal side, rotZ = +1.15 is overhead
+    // Right arm along -X: rotZ = +1.36 is straight down, rotZ = 0 is horizontal side, rotZ = -1.15 is overhead
+    function computeBasePose(state, t, intensity, out) {
+      copyPose(out, createIdentityPose());
+      const breathe = Math.sin(t * (state === 'rest' ? 1.15 : state === 'activity' ? 2.4 : 1.7));
+      const sway = Math.sin(t * (state === 'activity' ? 1.6 : 0.72));
+      const gazeY = Math.sin(t * 0.43) * 0.11 + Math.sin(t * 0.91) * 0.04;
+      const gazeX = Math.sin(t * 0.37 + 1.2) * 0.05;
+
+      const k = 0.55 + intensity * 0.6;
+      const armDown = state === 'rest' ? 1.38 : 1.30;
+
+      // Hips & Spine & Chest
+      out.hips.copy(eulerToQuat(0, sway * 0.03 * k, sway * 0.018 * k));
+      out.spine.copy(eulerToQuat(breathe * 0.018 * k, -sway * 0.025 * k, -sway * 0.016 * k));
+      out.chest.copy(eulerToQuat(
+        (state === 'rest' ? 0.07 : 0) + breathe * 0.024 * k,
+        state === 'chat' ? Math.sin(t * 1.3) * 0.045 : 0,
+        0
+      ));
+
+      // Head gaze
+      out.neck.copy(eulerToQuat(gazeX * 0.4 + (state === 'rest' ? 0.08 : 0), gazeY * 0.4, 0));
+      out.head.copy(eulerToQuat(
+        gazeX * 0.6 + breathe * 0.015 + (state === 'rest' ? 0.12 : 0),
+        gazeY * 0.6 + (state === 'chat' ? Math.sin(t * 2.1) * 0.05 : 0),
+        sway * 0.035
+      ));
+
+      // Arms rest/base pose
+      if (state === 'activity') {
+        const jog = Math.sin(t * 4.2);
+        out.leftUpperArm.copy(eulerToQuat(0, -0.25 + jog * 0.38, -1.08));
+        out.leftLowerArm.copy(eulerToQuat(0, -0.95, 0));
+        out.rightUpperArm.copy(eulerToQuat(0, 0.25 + jog * 0.38, 1.08));
+        out.rightLowerArm.copy(eulerToQuat(0, 0.95, 0));
+        out.hips.copy(eulerToQuat(0, Math.sin(t * 2.1) * 0.08, Math.sin(t * 4.2) * 0.02));
+      } else if (state === 'chat') {
+        const g = Math.sin(t * 2.6);
+        out.leftUpperArm.copy(eulerToQuat(0, -0.18 + g * 0.08, -armDown + 0.18));
+        out.leftLowerArm.copy(eulerToQuat(0, -0.52 + g * 0.12, 0));
+        out.rightUpperArm.copy(eulerToQuat(0, 0.22 - g * 0.08, armDown - 0.22));
+        out.rightLowerArm.copy(eulerToQuat(0, 0.58 + g * 0.14, 0));
+      } else if (state === 'rest') {
+        out.leftUpperArm.copy(eulerToQuat(0, -0.1, -armDown));
+        out.leftLowerArm.copy(eulerToQuat(0, -0.22, 0));
+        out.rightUpperArm.copy(eulerToQuat(0, 0.1, armDown));
+        out.rightLowerArm.copy(eulerToQuat(0, 0.22, 0));
+      } else {
+        // idle
+        out.leftUpperArm.copy(eulerToQuat(0, -0.06, -armDown - breathe * 0.02));
+        out.leftLowerArm.copy(eulerToQuat(0, -0.18, 0));
+        out.rightUpperArm.copy(eulerToQuat(0, 0.06, armDown + breathe * 0.02));
+        out.rightLowerArm.copy(eulerToQuat(0, 0.18, 0));
+      }
+
+      // Slight grounded legs
+      out.leftUpperLeg.copy(eulerToQuat(-0.02, 0, 0.03));
+      out.rightUpperLeg.copy(eulerToQuat(-0.02, 0, -0.03));
+      out.leftLowerLeg.copy(eulerToQuat(0.04, 0, 0));
+      out.rightLowerLeg.copy(eulerToQuat(0.04, 0, 0));
+    }
+
+    function evaluateTrackPose(track, localTime, basePose) {
+      const s = track.side === 'left' ? 1 : -1;
+      const strength = track.strength ?? 0.9;
+      const spd = track.speed ?? 1.0;
+      const p = {};
+
+      if (track.part === 'arm') {
+        const up = `${track.side}UpperArm`;
+        const lo = `${track.side}LowerArm`;
+        const hd = `${track.side}Hand`;
+        const sh = `${track.side}Shoulder`;
+
+        if (track.action === 'wave') {
+          const wag = Math.sin(localTime * 6.5 * spd) * 0.42;
+          p[sh] = eulerToQuat(0, 0, s * 0.16);
+          p[up] = eulerToQuat(-0.18, -s * 0.25, s * 0.62 * strength);
+          p[lo] = eulerToQuat(0, -s * 0.45, s * (0.98 + wag));
+          p[hd] = eulerToQuat(0, 0, wag * 0.4);
+        } else if (track.action === 'overhead') {
+          p[sh] = eulerToQuat(0, 0, s * 0.22);
+          p[up] = eulerToQuat(-0.08, -s * 0.12, s * 1.32 * strength);
+          p[lo] = eulerToQuat(0, -s * 0.18, s * 0.16);
+          p[hd] = eulerToQuat(0, 0, 0);
+        } else if (track.action === 'forward') {
+          p[sh] = eulerToQuat(0, -s * 0.12, 0);
+          p[up] = eulerToQuat(0, -s * 1.48 * strength, -s * 0.12);
+          p[lo] = eulerToQuat(0, -s * 0.18, 0);
+          p[hd] = eulerToQuat(0, 0, 0);
+        } else if (track.action === 'side') {
+          p[sh] = eulerToQuat(0, 0, s * 0.08);
+          p[up] = eulerToQuat(0, 0, 0);
+          p[lo] = eulerToQuat(0, -s * 0.08, 0);
+          p[hd] = eulerToQuat(0, 0, 0);
+        } else if (track.action === 'head_level') {
+          p[sh] = eulerToQuat(0, 0, s * 0.14);
+          p[up] = eulerToQuat(0, -s * 0.35, s * 0.35 * strength);
+          p[lo] = eulerToQuat(0, -s * 1.05, s * 0.65);
+          p[hd] = eulerToQuat(0, 0, 0);
+        } else if (track.action === 'swing') {
+          const sw = Math.sin(localTime * 4.5 * spd) * 0.55 * strength;
+          p[sh] = eulerToQuat(0, 0, 0);
+          p[up] = eulerToQuat(0, -s * (0.2 + sw), -s * 1.08);
+          p[lo] = eulerToQuat(0, -s * (0.45 + Math.max(0, sw) * 0.5), 0);
+          p[hd] = eulerToQuat(0, 0, 0);
+        } else {
+          // raise default
+          const h = track.height === 'overhead' ? 1.25 : track.height === 'low' ? -0.35 : 0.45;
+          p[sh] = eulerToQuat(0, 0, s * 0.12);
+          p[up] = eulerToQuat(0, -s * 0.35, s * h * strength);
+          p[lo] = eulerToQuat(0, -s * 0.42, s * 0.25);
+          p[hd] = eulerToQuat(0, 0, 0);
+        }
+      } else if (track.part === 'leg') {
+        const up = `${track.side}UpperLeg`;
+        const lo = `${track.side}LowerLeg`;
+        const ft = `${track.side}Foot`;
+        const lift = (track.height === 'high' ? 1.15 : 0.85) * strength;
+        p[up] = eulerToQuat(-lift, 0, s * 0.05);
+        p[lo] = eulerToQuat(lift * 0.95, 0, 0);
+        p[ft] = eulerToQuat(0.18, 0, 0);
+      } else if (track.part === 'head') {
+        if (track.action === 'nod') {
+          const n = Math.sin(localTime * 5.2 * spd) * 0.28 * strength;
+          p.neck = eulerToQuat(n * 0.45, 0, 0);
+          p.head = eulerToQuat(n * 0.75, 0, 0);
+        } else if (track.action === 'shake') {
+          const sh = Math.sin(localTime * 6.0 * spd) * 0.36 * strength;
+          p.neck = eulerToQuat(0, sh * 0.4, 0);
+          p.head = eulerToQuat(0, sh * 0.75, 0);
+        } else {
+          p.neck = basePose.neck.clone();
+          p.head = basePose.head.clone();
+        }
+      }
+      return p;
+    }
+
+    function addIntentTrack(intent) {
+      if (intent.action === 'lower' || intent.action === 'release') {
+        const targetGroup = intent.part === 'arm'
+          ? (intent.side === 'both' ? ['leftArm', 'rightArm'] : [`${intent.side}Arm`])
+          : intent.part === 'leg'
+            ? (intent.side === 'both' ? ['leftLeg', 'rightLeg'] : [`${intent.side}Leg`])
+            : ['head'];
+        for (const tr of engine.tracks) {
+          if (targetGroup.includes(tr.maskKey) && tr.phase !== 'fadeout') {
+            tr.phase = 'fadeout';
+            tr.phaseElapsed = 0;
+          }
+        }
+        return;
+      }
+
+      const sides = intent.side === 'both' ? ['left', 'right'] : [intent.side || 'right'];
+      for (const side of sides) {
+        const maskKey = intent.part === 'head' ? 'head' : `${side}${intent.part === 'arm' ? 'Arm' : 'Leg'}`;
+        const maskBones = BONE_MASKS[maskKey] || [];
+
+        // Replace older track on same mask smoothly
+        engine.tracks = engine.tracks.filter((tr) => tr.maskKey !== maskKey);
+
+        const candidate = evaluateTrackPose({ ...intent, side }, 0.25, engine.rawTargetPose);
+        let maxGap = 0.2;
+        for (const b of maskBones) {
+          if (candidate[b]) maxGap = Math.max(maxGap, quatAngleDiff(engine.currPose[b], candidate[b]));
+        }
+        const fadeDur = gapScaledFade(maxGap);
+
+        engine.tracks.push({
+          id: engine.nextTrackId++,
+          part: intent.part,
+          side,
+          action: intent.action,
+          height: intent.height || 'mid',
+          strength: intent.strength ?? 0.9,
+          speed: intent.speed ?? 1.0,
+          delay: Math.max(0, intent.delay ?? 0),
+          hold: Math.max(0.6, intent.hold ?? 2.4),
+          fadeIn: fadeDur,
+          fadeOut: fadeDur,
+          maskKey,
+          maskBones,
+          elapsed: 0,
+          phase: 'delay',
+          phaseElapsed: 0,
+          weight: 0
+        });
+      }
+    }
+
+    function releaseAllTracks() {
+      for (const tr of engine.tracks) {
+        if (tr.phase !== 'fadeout') {
+          tr.phase = 'fadeout';
+          tr.phaseElapsed = 0;
+        }
+      }
+    }
+
+    // 20Hz Fixed-Timestep Simulation Step
+    const _errVec = new THREE.Vector3();
+    const _deltaVec = new THREE.Vector3();
+    const _lHandWorld = new THREE.Vector3();
+    const _rHandWorld = new THREE.Vector3();
+    const _hipsWorld = new THREE.Vector3();
+
+    function stepSimulation20Hz(dt) {
+      const t0 = performance.now();
+      engine.simTime += dt;
+
+      // 1. Base procedural state pose
+      computeBasePose(engine.baseState, engine.simTime, engine.baseIntensity, engine.baseBlendPose);
+      copyPose(engine.rawTargetPose, engine.baseBlendPose);
+
+      // 2. Advance & blend non-accumulating local tracks with quintic smootherstep
+      let leftArmW = 0, rightArmW = 0, legsW = 0;
+      const aliveTracks = [];
+
+      for (const tr of engine.tracks) {
+        tr.elapsed += dt;
+        tr.phaseElapsed += dt;
+
+        if (tr.phase === 'delay') {
+          tr.weight = 0;
+          if (tr.phaseElapsed >= tr.delay) {
+            tr.phase = 'fadein';
+            tr.phaseElapsed = 0;
+          }
+        } else if (tr.phase === 'fadein') {
+          tr.weight = quinticSmootherstep(tr.phaseElapsed / Math.max(0.1, tr.fadeIn));
+          if (tr.phaseElapsed >= tr.fadeIn) {
+            tr.phase = 'hold';
+            tr.phaseElapsed = 0;
+            tr.weight = 1;
+          }
+        } else if (tr.phase === 'hold') {
+          tr.weight = 1;
+          if (tr.phaseElapsed >= tr.hold) {
+            tr.phase = 'fadeout';
+            tr.phaseElapsed = 0;
+          }
+        } else if (tr.phase === 'fadeout') {
+          tr.weight = 1 - quinticSmootherstep(tr.phaseElapsed / Math.max(0.1, tr.fadeOut));
+          if (tr.phaseElapsed >= tr.fadeOut) {
+            continue; // completed
+          }
+        }
+
+        if (tr.weight > 0.001) {
+          const trackPose = evaluateTrackPose(tr, tr.elapsed, engine.baseBlendPose);
+          for (const b of tr.maskBones) {
+            if (trackPose[b]) {
+              engine.rawTargetPose[b].slerp(trackPose[b], tr.weight);
+            }
+          }
+        }
+
+        if (tr.maskKey === 'leftArm') leftArmW = Math.max(leftArmW, tr.weight);
+        if (tr.maskKey === 'rightArm') rightArmW = Math.max(rightArmW, tr.weight);
+        if (tr.maskKey === 'leftLeg' || tr.maskKey === 'rightLeg') legsW = Math.max(legsW, tr.weight);
+
+        aliveTracks.push(tr);
+      }
+      engine.tracks = aliveTracks;
+      engine.maskWeights = { leftArm: leftArmW, rightArm: rightArmW, legs: legsW };
+
+      // 3. Critically damped angular smoothing in tangent space + joint limit clamping
+      let rawVelSum = 0;
+      let smoothVelSum = 0;
+      let counted = 0;
+
+      for (const name of BONE_NAMES) {
+        const prevRaw = engine.prevRawPose[name];
+        const rawTgt = engine.rawTargetPose[name];
+        const curr = engine.currPose[name];
+        const v = engine.angVel[name];
+
+        // Raw angular velocity
+        rawVelSum += (quatAngleDiff(prevRaw, rawTgt) / dt) * RAD2DEG;
+        prevRaw.copy(rawTgt);
+
+        // Exact critically damped spring in rotation-vector tangent space
+        const fc = BONE_CUTOFF_HZ[name] || 4.0;
+        const omega = 2 * Math.PI * fc;
+        quatErrorToRotVec(curr, rawTgt, _errVec);
+
+        // Semi-implicit critically damped update
+        const exp = Math.exp(-omega * dt);
+        const c1 = _errVec.clone();
+        const c2 = v.clone().addScaledVector(c1, -omega);
+        // x_new = (c1 + c2*dt)*exp
+        const nextErr = c1.clone().addScaledVector(c2, dt).multiplyScalar(exp);
+        // delta applied to current = err - nextErr
+        _deltaVec.copy(_errVec).sub(nextErr);
+        applyRotVecDelta(curr, _deltaVec);
+
+        // v_new = (c2 - omega*(c1 + c2*dt))*exp
+        v.copy(c2).addScaledVector(c1.clone().addScaledVector(c2, dt), -omega).multiplyScalar(exp);
+
+        // Anatomical joint limit clamping
+        clampBoneQuat(name, curr);
+
+        smoothVelSum += v.length() * RAD2DEG;
+        counted++;
+      }
+
+      engine.lastRawVelDeg = rawVelSum / Math.max(1, counted);
+      engine.lastSmoothVelDeg = smoothVelSum / Math.max(1, counted);
+
+      // 4. Auto-blink & semantic expression interpolation
+      engine.blinkTimer -= dt;
+      if (engine.blinkTimer <= 0) {
+        engine.blinkProgress = 1.0;
+        engine.blinkTimer = 2.6 + Math.random() * 2.8;
+      }
+      if (engine.blinkProgress > 0) {
+        engine.blinkProgress = Math.max(0, engine.blinkProgress - dt * 5.2);
+      }
+      const blinkWave = Math.sin(engine.blinkProgress * Math.PI);
+      const targetExpr = SEMANTIC_EXPR_MAP[engine.expression] || SEMANTIC_EXPR_MAP.neutral;
+      for (const k of VRM_13_PRESETS) {
+        const tgt = k === 'blink' ? blinkWave : (targetExpr[k] || 0);
+        engine.exprWeights[k] += (tgt - engine.exprWeights[k]) * Math.min(1, dt * 8.0);
+      }
+
+      // 5. Measure relative hand height vs hips (cm) from current world matrices
+      if (currentRig?.bones?.leftHand && currentRig?.bones?.rightHand && currentRig?.bones?.hips) {
+        currentRig.bones.hips.getWorldPosition(_hipsWorld);
+        currentRig.bones.leftHand.getWorldPosition(_lHandWorld);
+        currentRig.bones.rightHand.getWorldPosition(_rHandWorld);
+        engine.lastLeftHandCm = (_lHandWorld.y - _hipsWorld.y) * 100;
+        engine.lastRightHandCm = (_rHandWorld.y - _hipsWorld.y) * 100;
+      }
+
+      // 6. Sample telemetry at 10Hz (every 2 simulation ticks)
+      engine.telemetryTickCounter++;
+      if (engine.telemetryTickCounter >= 2) {
+        engine.telemetryTickCounter = 0;
+        const h = engine.history;
+        h.rawVel.push(engine.lastRawVelDeg); h.rawVel.shift();
+        h.smoothVel.push(engine.lastSmoothVelDeg); h.smoothVel.shift();
+        h.leftHandCm.push(engine.lastLeftHandCm); h.leftHandCm.shift();
+        h.rightHandCm.push(engine.lastRightHandCm); h.rightHandCm.shift();
+        h.leftArmMask.push(engine.maskWeights.leftArm); h.leftArmMask.shift();
+        h.rightArmMask.push(engine.maskWeights.rightArm); h.rightArmMask.shift();
+        h.legsMask.push(engine.maskWeights.legs); h.legsMask.shift();
+      }
+
+      engine.lastStepMs = performance.now() - t0;
+    }
+
+    function applyExpressionsToRig() {
+      const w = engine.exprWeights;
+      if (currentRig.type === 'vrm' && currentRig.vrm?.expressionManager) {
+        const em = currentRig.vrm.expressionManager;
+        for (const k of VRM_13_PRESETS) {
+          try { em.setValue(k, w[k]); } catch (_) {}
+        }
+        return;
+      }
+      if (currentRig.type === 'procedural' && currentRig.face) {
+        const f = currentRig.face;
+        const eyeScaleY = Math.max(0.08, 1 - w.blink * 0.92 - w.happy * 0.28 + w.surprised * 0.18);
+        f.leftEyeGroup.scale.set(1, eyeScaleY, 1);
+        f.rightEyeGroup.scale.set(1, eyeScaleY, 1);
+
+        const browLift = w.surprised * 0.015 - w.angry * 0.008 - w.sad * 0.004;
+        const browTilt = w.angry * 0.28 - w.sad * 0.26;
+        f.leftBrow.position.y = 0.155 + browLift;
+        f.rightBrow.position.y = 0.155 + browLift;
+        f.leftBrow.rotation.z = -browTilt;
+        f.rightBrow.rotation.z = browTilt;
+
+        const mouthOpen = 0.7 + w.surprised * 1.4 + w.aa * 1.2 + w.oh * 1.0 + w.happy * 0.4;
+        const mouthWidth = 1.0 + w.happy * 0.45 - w.ou * 0.35 - w.sad * 0.2;
+        f.mouth.scale.set(mouthOpen, mouthWidth, 1);
+        f.mouth.position.y = 0.068 - w.sad * 0.006 + w.happy * 0.004;
+
+        f.blushMat.opacity = Math.min(0.65, w.happy * 0.32 + w.relaxed * 0.18 + (engine.expression === 'shy' ? 0.55 : 0));
+      }
+    }
+
+    // =========================================================================
+    // 3. BUILT-IN INSTANT INTENT PARSER (ZH/EN) + OPTIONAL LOCAL LLM HOOK
+    // =========================================================================
+    let plannerMode = 'builtin'; // 'builtin' | 'llm'
+
+    function detectSide(text) {
+      const hasL = /左|left/i.test(text);
+      const hasR = /右|right/i.test(text);
+      const hasB = /双|两|both/i.test(text);
+      if (hasB || (hasL && hasR)) return 'both';
+      if (hasL) return 'left';
+      if (hasR) return 'right';
+      return 'right';
+    }
+
+    function parseBuiltInIntent(rawInput) {
+      const text = rawInput.trim();
+      const lower = text.toLowerCase();
+
+      // Release / lower
+      if (/放下|归位|复原|还原|停止动作|站直|reset|lower|relax arms|stop/.test(lower) && !/然后放下|再放下/.test(text)) {
+        return {
+          operation: 'release',
+          base: { state: 'idle', intensity: 0.5, rest: false },
+          intents: [{ part: 'arm', side: 'both', action: 'lower', height: 'low', strength: 0.0, speed: 1.0, hold: 0.0, delay: 0.0 }],
+          reply: '好的，已经平滑放下手臂并回到待机姿态。',
+          expression: 'neutral',
+          gesture: 'release',
+          engagement: 0.65
+        };
+      }
+
+      // Rest state
+      if (/休息|放松|累了|休息一下|睡觉|rest|sleep/.test(lower)) {
+        return {
+          operation: 'command',
+          base: { state: 'rest', intensity: 0.35, rest: true },
+          intents: [],
+          reply: '呼～那就稍作放松，切换为低能耗休息姿态。',
+          expression: 'relaxed',
+          gesture: 'rest',
+          engagement: 0.45
+        };
+      }
+
+      // Activity state
+      if (/活动|运动|热身|活力|动一动|activity|active|jog|exercise/.test(lower)) {
+        return {
+          operation: 'command',
+          base: { state: 'activity', intensity: 0.85, rest: false },
+          intents: [],
+          reply: '没问题！切换为活力活动状态，热身动起来～',
+          expression: 'happy',
+          gesture: 'active',
+          engagement: 0.95
+        };
+      }
+
+      const intents = [];
+      let expression = 'friendly';
+      let gesture = 'none';
+      let baseState = 'chat';
+      let reply = '收到，正在执行动作。';
+
+      const side = detectSide(text);
+
+      // Wave
+      if (/挥手|挥挥|招手|打招呼|wave|hello wave|hi\b/.test(lower)) {
+        intents.push({ part: 'arm', side, action: 'wave', height: 'high', strength: 0.95, speed: 1.15, hold: 2.8, delay: 0.0 });
+        expression = 'happy';
+        gesture = 'wave';
+        reply = `嗨！这就举起${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}向你挥挥手～`;
+      }
+      // Overhead
+      else if (/头顶|过头|举高高|举高|overhead/.test(lower)) {
+        const autoRelease = /然后放下|再放下|放下/.test(text);
+        intents.push({ part: 'arm', side, action: 'overhead', height: 'overhead', strength: 1.0, speed: 1.0, hold: autoRelease ? 1.8 : 3.2, delay: 0.0 });
+        expression = 'happy';
+        gesture = 'reach_up';
+        reply = autoRelease
+          ? `好的，将${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}举过头顶，保持片刻后平滑放下。`
+          : `已将${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}举过头顶！`;
+      }
+      // Forward raise
+      else if (/前平举|往前|向前|伸手|forward/.test(lower)) {
+        intents.push({ part: 'arm', side, action: 'forward', height: 'mid', strength: 0.95, speed: 1.0, hold: 3.0, delay: 0.0 });
+        expression = 'friendly';
+        gesture = 'reach_forward';
+        reply = `已执行${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}前平举。`;
+      }
+      // Side raise
+      else if (/侧平举|张开|展开|side/.test(lower)) {
+        intents.push({ part: 'arm', side, action: 'side', height: 'mid', strength: 1.0, speed: 1.0, hold: 3.0, delay: 0.0 });
+        expression = 'happy';
+        gesture = 'open_arms';
+        reply = `已执行${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}侧平举。`;
+      }
+      // Swing
+      else if (/摆动|甩手|摇摆|swing/.test(lower)) {
+        intents.push({ part: 'arm', side, action: 'swing', height: 'mid', strength: 0.9, speed: 1.1, hold: 3.2, delay: 0.0 });
+        expression = 'happy';
+        gesture = 'swing';
+        reply = '好呀，手臂轻轻摆动起来！';
+      }
+      // Raise arm generic
+      else if (/举起|抬手|抬起.*手|举.*手|raise/.test(lower)) {
+        intents.push({ part: 'arm', side, action: 'head_level', height: 'high', strength: 0.95, speed: 1.0, hold: 3.0, delay: 0.0 });
+        expression = 'friendly';
+        gesture = 'raise_arm';
+        reply = `好的，举起${side === 'left' ? '左手' : side === 'both' ? '双手' : '右手'}。`;
+      }
+
+      // Leg lift
+      if (/抬.*腿|抬脚|踢|lift.*leg|raise.*leg/.test(lower)) {
+        const legSide = detectSide(text);
+        intents.push({ part: 'leg', side: legSide, action: 'lift', height: 'high', strength: 0.92, speed: 1.0, hold: 2.2, delay: 0.0 });
+        expression = 'surprised';
+        gesture = 'leg_lift';
+        reply = `小心保持平衡～正在抬起${legSide === 'left' ? '左腿' : legSide === 'both' ? '双腿' : '右腿'}！`;
+      }
+
+      // Head nod / shake
+      if (/点头|同意|好的|嗯嗯|nod/.test(lower)) {
+        intents.push({ part: 'head', side: 'none', action: 'nod', height: 'mid', strength: 0.95, speed: 1.0, hold: 1.8, delay: 0.0 });
+        expression = 'friendly';
+        gesture = 'nod';
+        if (intents.length === 1) reply = '嗯嗯，我明白啦！';
+      } else if (/摇头|不同意|不要|不是|shake/.test(lower)) {
+        intents.push({ part: 'head', side: 'none', action: 'shake', height: 'mid', strength: 0.95, speed: 1.0, hold: 1.8, delay: 0.0 });
+        expression = 'confused';
+        gesture = 'shake';
+        if (intents.length === 1) reply = '唔，这个我好像不太赞同呢。';
+      }
+
+      // Emotion / chat keywords
+      if (intents.length === 0) {
+        if (/开心|高兴|棒|喜欢|哈哈|你好|嗨|早|hello|hi|happy/.test(lower)) {
+          expression = 'happy';
+          gesture = 'chat_greet';
+          reply = '你好呀！今天超级开心能陪你一起调试动作引擎～';
+        } else if (/害羞|脸红|夸|cute|shy/.test(lower)) {
+          expression = 'shy';
+          reply = '哎呀，被你这么说有点不好意思啦……';
+        } else if (/生气|讨厌|气死|angry/.test(lower)) {
+          expression = 'angry';
+          reply = '哼！可不要惹我生气哦。';
+        } else if (/难过|伤心|哭|呜呜|sad/.test(lower)) {
+          expression = 'sad';
+          reply = '抱抱你，有什么不开心的都可以告诉我。';
+        } else if (/惊讶|哇|真的|天哪|wow|surprised/.test(lower)) {
+          expression = 'surprised';
+          reply = '哇！真的吗？这也太厉害了吧！';
+        } else if (/嘟嘴|哼|pout/.test(lower)) {
+          expression = 'pout';
+          reply = '哼，那好吧……（嘟嘴）';
+        } else if (/疑惑|为什么|什么|confused|\?/.test(lower)) {
+          expression = 'confused';
+          reply = '唔，可以再说具体一点吗？比如“举起右手挥手”。';
+        } else {
+          return {
+            operation: 'chat',
+            base: { state: 'chat', intensity: 0.55, rest: false },
+            intents: [],
+            reply: `我听到啦：“${text}”。你可以试试说“举起右手挥手”或“抬右腿”来触发局部动作！`,
+            expression: 'friendly',
+            gesture: 'chat',
+            engagement: 0.72
+          };
+        }
+        return {
+          operation: 'chat',
+          base: { state: baseState, intensity: 0.65, rest: false },
+          intents,
+          reply,
+          expression,
+          gesture,
+          engagement: 0.85
+        };
+      }
+
+      return {
+        operation: 'command',
+        base: { state: baseState, intensity: 0.7, rest: false },
+        intents,
+        reply,
+        expression,
+        gesture,
+        engagement: 0.9
+      };
+    }
+
+    async function planIntent(message) {
+      const start = performance.now();
+      const notice = document.getElementById('llm-notice');
+
+      if (plannerMode === 'llm') {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 2500);
+          const resp = await fetch('http://127.0.0.1:8769/api/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message,
+              current_state: engine.baseState,
+              active_intents: engine.tracks.map((t) => ({ part: t.part, side: t.side, action: t.action }))
+            }),
+            signal: ctrl.signal
+          });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const latency = performance.now() - start;
+          notice.className = 'notice-bar show ok';
+          notice.textContent = `已连接本地 LLM (:8769)，响应耗时 ${latency.toFixed(1)} ms`;
+          return { plan: data, latency };
+        } catch (err) {
+          const fallback = parseBuiltInIntent(message);
+          const latency = performance.now() - start;
+          notice.className = 'notice-bar show';
+          notice.textContent = `本地 :8769 不可达 (${err.name === 'AbortError' ? '超时' : '离线/跨域限制'})，已平滑回退至内置解析器。`;
+          return { plan: fallback, latency };
+        }
+      }
+
+      notice.className = 'notice-bar';
+      const plan = parseBuiltInIntent(message);
+      const latency = performance.now() - start;
+      return { plan, latency };
+    }
+
+    function applyPlan(plan, latencyMs) {
+      if (plan.base?.state) {
+        engine.baseState = plan.base.state;
+        engine.baseIntensity = plan.base.intensity ?? 0.6;
+      }
+      if (plan.expression) {
+        engine.expression = plan.expression;
+      }
+      if (plan.operation === 'release' && (!plan.intents || plan.intents.length === 0)) {
+        releaseAllTracks();
+      }
+      if (Array.isArray(plan.intents)) {
+        for (const it of plan.intents) addIntentTrack(it);
+      }
+
+      document.getElementById('reply-text').textContent = plan.reply || '已执行指令。';
+      document.getElementById('reply-expr').textContent = plan.expression || 'neutral';
+      document.getElementById('expr-label').textContent = plan.expression || 'neutral';
+      document.getElementById('stat-plan-ms').textContent = `${latencyMs.toFixed(1)} ms`;
+
+      const jsonStr = JSON.stringify(plan, null, 2);
+      lastJsonText = jsonStr;
+      document.getElementById('json-output').innerHTML = highlightJSON(jsonStr);
+    }
+
+    function highlightJSON(json) {
+      const escaped = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return escaped.replace(
+        /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+        (match) => {
+          let cls = 'j-num';
+          if (/^"/.test(match)) cls = /:$/.test(match) ? 'j-key' : 'j-str';
+          else if (/true|false/.test(match)) cls = 'j-bool';
+          else if (/null/.test(match)) cls = 'j-null';
+          return `<span class="${cls}">${match}</span>`;
+        }
+      );
+    }
+
+    // =========================================================================
+    // 4. DPR-SCALED 10Hz / 15s TELEMETRY CHART RENDERER
+    // =========================================================================
+    const chartEls = {
+      vel: document.getElementById('chart-vel'),
+      hand: document.getElementById('chart-hand'),
+      mask: document.getElementById('chart-mask')
+    };
+
+    function prepCanvas(canvasEl) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvasEl.getBoundingClientRect();
+      const w = Math.max(120, Math.floor(rect.width));
+      const h = Math.max(60, Math.floor(rect.height));
+      if (canvasEl.width !== w * dpr || canvasEl.height !== h * dpr) {
+        canvasEl.width = w * dpr;
+        canvasEl.height = h * dpr;
+      }
+      const ctx = canvasEl.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h };
+    }
+
+    function drawSeries(ctx, data, w, h, minVal, maxVal, color, lineWidth = 1.6, dashed = false) {
+      const padT = 8, padB = 8;
+      const plotH = h - padT - padB;
+      const range = Math.max(1e-5, maxVal - minVal);
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.setLineDash(dashed ? [4, 3] : []);
+      ctx.beginPath();
+      for (let i = 0; i < data.length; i++) {
+        const x = (i / (data.length - 1)) * w;
+        const norm = (data[i] - minVal) / range;
+        const y = padT + (1 - Math.max(0, Math.min(1, norm))) * plotH;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawGrid(ctx, w, h, lines = 3) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < lines; i++) {
+        const y = (i / lines) * h;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      for (let i = 1; i < 3; i++) {
+        const x = (i / 3) * w;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+    }
+
+    function renderTelemetry() {
+      const h = engine.history;
+
+      // Chart 1: Angular velocity
+      {
+        const { ctx, w, ht } = (() => { const r = prepCanvas(chartEls.vel); return { ctx: r.ctx, w: r.w, ht: r.h }; })();
+        ctx.clearRect(0, 0, w, ht);
+        drawGrid(ctx, w, ht, 3);
+        const maxV = Math.max(40, ...h.rawVel, ...h.smoothVel) * 1.15;
+        drawSeries(ctx, h.rawVel, w, ht, 0, maxV, 'rgba(251, 191, 36, 0.85)', 1.3, true);
+        drawSeries(ctx, h.smoothVel, w, ht, 0, maxV, '#38bdf8', 1.8, false);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.fillText(`${Math.round(maxV)}°/s`, 4, 11);
+        document.getElementById('val-vel').textContent = `${engine.lastSmoothVelDeg.toFixed(1)}`;
+      }
+
+      // Chart 2: Hand height vs hips (cm)
+      {
+        const { ctx, w, ht } = (() => { const r = prepCanvas(chartEls.hand); return { ctx: r.ctx, w: r.w, ht: r.h }; })();
+        ctx.clearRect(0, 0, w, ht);
+        drawGrid(ctx, w, ht, 3);
+        // Zero reference line (hips height)
+        const minCm = -35, maxCm = 95;
+        const y0 = 8 + (1 - (0 - minCm) / (maxCm - minCm)) * (ht - 16);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
+        ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
+        drawSeries(ctx, h.leftHandCm, w, ht, minCm, maxCm, '#a78bfa', 1.7, false);
+        drawSeries(ctx, h.rightHandCm, w, ht, minCm, maxCm, '#38bdf8', 1.7, false);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.fillText('+95cm', 4, 11);
+        ctx.fillText('-35cm', 4, ht - 4);
+        document.getElementById('val-hand').textContent = `L:${Math.round(engine.lastLeftHandCm)} R:${Math.round(engine.lastRightHandCm)}`;
+      }
+
+      // Chart 3: Track mask weights
+      {
+        const { ctx, w, ht } = (() => { const r = prepCanvas(chartEls.mask); return { ctx: r.ctx, w: r.w, ht: r.h }; })();
+        ctx.clearRect(0, 0, w, ht);
+        drawGrid(ctx, w, ht, 3);
+        drawSeries(ctx, h.leftArmMask, w, ht, 0, 1.05, '#a78bfa', 1.7, false);
+        drawSeries(ctx, h.rightArmMask, w, ht, 0, 1.05, '#38bdf8', 1.7, false);
+        drawSeries(ctx, h.legsMask, w, ht, 0, 1.05, '#34d399', 1.7, false);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.fillText('1.0', 4, 11);
+        ctx.fillText('0.0', 4, ht - 4);
+      }
+
+      // Status badges
+      document.getElementById('stat-base').textContent = engine.baseState;
+      document.getElementById('stat-queue').textContent = String(engine.tracks.length);
+      document.getElementById('active-tracks-meta').textContent = `tracks: ${engine.tracks.length}`;
+      document.getElementById('stat-step-ms').textContent = `${engine.lastStepMs.toFixed(2)} ms`;
+    }
+
+    // =========================================================================
+    // 5. MAIN 60FPS RENDER LOOP + 20Hz FIXED ACCUMULATOR
+    // =========================================================================
+    function resizeRenderer() {
+      const w = Math.max(100, viewportWrap.clientWidth);
+      const h = Math.max(100, viewportWrap.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener('resize', resizeRenderer);
+    resizeRenderer();
+
+    // Seed initial pose
+    computeBasePose('idle', 0, 0.55, engine.rawTargetPose);
+    copyPose(engine.currPose, engine.rawTargetPose);
+    copyPose(engine.prevPose, engine.rawTargetPose);
+    copyPose(engine.prevRawPose, engine.rawTargetPose);
+
+    let lastFrameTime = performance.now();
+    let accumulator = 0;
+    let fpsFrames = 0;
+    let fpsTimer = performance.now();
+    let telemetryUiTimer = 0;
+    const _interpQ = new THREE.Quaternion();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const frameDt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+
+      // Fixed 20Hz simulation accumulator
+      accumulator = Math.min(accumulator + frameDt, 0.25);
+      while (accumulator >= FIXED_DT) {
+        copyPose(engine.prevPose, engine.currPose);
+        stepSimulation20Hz(FIXED_DT);
+        accumulator -= FIXED_DT;
+      }
+
+      // Interpolate between prevPose and currPose for smooth 60fps output
+      const alpha = accumulator / FIXED_DT;
+      for (const name of BONE_NAMES) {
+        const node = currentRig.bones[name];
+        if (!node) continue;
+        _interpQ.copy(engine.prevPose[name]).slerp(engine.currPose[name], alpha);
+        node.quaternion.copy(_interpQ);
+      }
+
+      applyExpressionsToRig();
+      if (currentVrm) currentVrm.update(frameDt);
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      // Telemetry redraw at ~10Hz
+      telemetryUiTimer += frameDt;
+      if (telemetryUiTimer >= 0.1) {
+        telemetryUiTimer = 0;
+        renderTelemetry();
+      }
+
+      // FPS badge
+      fpsFrames++;
+      if (now - fpsTimer >= 600) {
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
+        document.getElementById('fps-label').textContent = `${fps} fps`;
+        fpsFrames = 0;
+        fpsTimer = now;
+      }
+    }
+
+    // =========================================================================
+    // 6. UI EVENTS & WIRING
+    // =========================================================================
+    let lastJsonText = '{}';
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    async function handleCommand(text) {
+      if (!text || !text.trim()) return;
+      const { plan, latency } = await planIntent(text);
+      applyPlan(plan, latency);
+    }
+
+    document.getElementById('cmd-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('cmd-input');
+      const val = input.value.trim();
+      if (!val) return;
+      await handleCommand(val);
+      input.value = '';
+    });
+
+    document.getElementById('preset-bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('.preset-btn');
+      if (!btn) return;
+      const cmd = btn.getAttribute('data-cmd');
+      document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      handleCommand(cmd);
+    });
+
+    document.getElementById('mode-builtin').addEventListener('click', () => {
+      plannerMode = 'builtin';
+      document.getElementById('mode-builtin').classList.add('active');
+      document.getElementById('mode-llm').classList.remove('active');
+      document.getElementById('llm-notice').className = 'notice-bar';
+      showToast('已切换至内置即时解析器');
+    });
+
+    document.getElementById('mode-llm').addEventListener('click', () => {
+      plannerMode = 'llm';
+      document.getElementById('mode-llm').classList.add('active');
+      document.getElementById('mode-builtin').classList.remove('active');
+      const notice = document.getElementById('llm-notice');
+      notice.className = 'notice-bar show';
+      notice.textContent = '已开启本地 Hook：发送指令时将请求 http://127.0.0.1:8769/api/plan（不可达时自动回退）。';
+    });
+
+    document.getElementById('btn-copy-json').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(lastJsonText);
+        showToast('已复制 JSON 到剪贴板');
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = lastJsonText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('已复制 JSON 到剪贴板');
+      }
+    });
+
+    // Camera presets
+    document.getElementById('cam-full').addEventListener('click', () => {
+      camera.position.set(0.35, 1.38, 3.15);
+      controls.target.set(0, 0.96, 0);
+      controls.update();
+    });
+    document.getElementById('cam-upper').addEventListener('click', () => {
+      camera.position.set(0.22, 1.48, 1.65);
+      controls.target.set(0, 1.36, 0);
+      controls.update();
+    });
+    document.getElementById('cam-reset').addEventListener('click', () => {
+      camera.position.set(0.35, 1.38, 3.15);
+      controls.target.set(0, 0.96, 0);
+      controls.update();
+    });
+
+    // VRM upload & drag/drop
+    const fileInput = document.getElementById('vrm-file-input');
+    document.getElementById('btn-upload-vrm').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) loadVRMFile(file);
+      fileInput.value = '';
+    });
+    document.getElementById('btn-reset-rig').addEventListener('click', restoreDefaultRig);
+
+    const dropHint = document.getElementById('drop-hint');
+    let dragCounter = 0;
+    viewportWrap.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropHint.classList.add('visible');
+    });
+    viewportWrap.addEventListener('dragover', (e) => e.preventDefault());
+    viewportWrap.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropHint.classList.remove('visible');
+      }
+    });
+    viewportWrap.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropHint.classList.remove('visible');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadVRMFile(file);
+    });
+
+    // Local LLM guide modal
+    const guideDrawer = document.getElementById('guide-drawer');
+    document.getElementById('btn-open-guide').addEventListener('click', () => {
+      guideDrawer.classList.add('open');
+      guideDrawer.setAttribute('aria-hidden', 'false');
+    });
+    document.getElementById('btn-close-guide').addEventListener('click', () => {
+      guideDrawer.classList.remove('open');
+      guideDrawer.setAttribute('aria-hidden', 'true');
+    });
+    guideDrawer.addEventListener('click', (e) => {
+      if (e.target === guideDrawer) {
+        guideDrawer.classList.remove('open');
+        guideDrawer.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    // Initial demo JSON readout so the UI starts rich and alive
+    const initPlan = {
+      operation: 'chat',
+      base: { state: 'idle', intensity: 0.55, rest: false },
+      intents: [],
+      reply: '你好！我已就绪。可以输入自然语言指令，或点击画面下方的快捷动作按钮。',
+      expression: 'neutral',
+      gesture: 'idle',
+      engagement: 0.65
+    };
+    lastJsonText = JSON.stringify(initPlan, null, 2);
+    document.getElementById('json-output').innerHTML = highlightJSON(lastJsonText);
+
+    // Start animation loop
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

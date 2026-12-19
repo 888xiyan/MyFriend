@@ -1,1 +1,123 @@
 # MyFriend
+
+**本地 0.8B 语言模型 × 微型决策网络 × 20Hz 约束求解的解耦式 VRM 虚拟伙伴动作引擎**
+
+MyFriend 将“听懂话与说话”和“身体怎么动”彻底解耦：本地运行的 `Qwen3.5-0.8B` 绝不接触任何四元数、关节角度或轨迹帧，只输出受严格 JSON Schema 约束的语义意图或对话表情；真正的肢体控制交由一组千级~万级参数的微型决策模型、二进制轨迹查表库与纯数学 20Hz 约束求解管线完成，从而在低算力本地设备上实现稳定、丝滑、不抖动、不穿帮的实时 3D 角色交互。
+
+---
+
+## 核心亮点
+
+- **零幻觉的语义-动作隔离**：0.8B LLM 跑在本地 `llama-server --parallel 2` 上，通过 **Slot 0 / Slot 1 双 KV Cache 槽位物理隔离**，指令模式下根本不调用对话槽位，响应快且确定性强。
+- **超轻量“小脑”决策层**：底座转移（28,080 参数 MLP）、自发朝向（205 参数岭回归）、行为策略（1,103 参数 MLP）、局部技能/周期选择器（3.9k–15k 参数）与 AR(4) 角速度先验（905 参数）只挑离散片段 ID、状态与朝向，不生成关节姿态。
+- **确定性轨迹查表与平滑融合**：统一 `20Hz / 53 骨` 二进制轨迹库（`.bin`），接缝处用三次 Hermite 衰减残差，局部轨道按五次缓动包络做四元数 `slerp` 融合。
+- **可验收的 20Hz 约束求解管线**：每帧执行支撑脚接触检测、带约束非线性最小二乘求解（最多 4 轮求解 / 8 轮恢复，失败自动回退上一帧可行姿态）、四元数切空间临界阻尼平滑（区分躯干与手臂频率）以及骨长/限位硬验收。
+- **清晰的六层工程架构**：每一层职责单一、接口可测，可独立替换模型权重、轨迹资产或前端渲染端。
+
+---
+
+## 六层架构一览
+
+```mermaid
+flowchart TD
+    L1["1. 交互与呈现层 (UI / Three.js + @pixiv/three-vrm / 10Hz 遥测)"]
+    L2["2. 网关与编排层 (HTTP 接口 / 生命周期 / 队列抢占 / 白名单防火墙)"]
+    L3["3. 语义与对话层 (Qwen3.5-0.8B 双 KV Cache: Slot 0 意图 / Slot 1 对话)"]
+    L4["4. 动作决策层 (微型 MLP / 岭回归 / AR(4) / 状态机)"]
+    L5["5. 资产与协议层 (.bin 轨迹库 / 元数据 / 骨架哈希校验)"]
+    L6["6. 姿态混合与求解层 (Hermite 残差 / 五次包络 slerp / 约束 IK / 临界阻尼)"]
+
+    L1 -->|文本 / 按钮| L2
+    L2 -->|每条必经| L3
+    L3 -->|JSON 意图 / 情绪| L2
+    L2 -->|通过防火墙的指令| L4
+    L4 -->|离散 ID / 朝向 / 周期| L6
+    L5 -->|20Hz 53 骨轨迹| L6
+    L6 -->|53 骨四元数 + 根位移 + 表情| L1
+```
+
+---
+
+## 目录结构
+
+```text
+MyFriend/
+├── README.md                  # 项目简介（本文件）
+├── docs/
+│   └── ARCHITECTURE.md        # 详细设计与协议文档（双槽位、三层控身、六层架构、数学管线）
+└── src/
+    ├── index.mjs              # 统一装配入口
+    ├── test_smoke.mjs         # 零依赖端到端冒烟测试
+    ├── assets/                # 第 5 层：协议常量、53 骨定义、.bin 轨迹库加载与采样
+    │   ├── schema.mjs
+    │   └── trajectory_store.mjs
+    ├── semantic/              # 第 3 层：双槽位提示词、JSON Schema、动作键注册表与客户端
+    │   ├── prompts.mjs
+    │   ├── schemas.mjs
+    │   ├── action_registry.mjs
+    │   └── llm_client.mjs
+    ├── decision/              # 第 4 层：微型 MLP、岭回归、技能选择器与 AR(4) 先验
+    │   ├── math_net.mjs
+    │   ├── body_transition.mjs
+    │   ├── heading_model.mjs
+    │   ├── base_policy.mjs
+    │   ├── skill_selector.mjs
+    │   └── ar4_prior.mjs
+    ├── motion/                # 第 6 层：四元数代数、混合、约束求解、临界阻尼与 20Hz 主控
+    │   ├── quat.mjs
+    │   ├── blending.mjs
+    │   ├── constraints.mjs
+    │   ├── smoother.mjs
+    │   └── controller.mjs
+    ├── gateway/               # 第 2 层：白名单防火墙、生命周期管理、指令队列与 HTTP 网关
+    │   ├── firewall.mjs
+    │   ├── lifecycle.mjs
+    │   ├── queue.mjs
+    │   └── server.mjs
+    └── presentation/          # 第 1 层：VRM 渲染写入适配器与 10Hz/15s 滑窗遥测缓冲
+        ├── vrm_adapter.mjs
+        └── telemetry.mjs
+```
+
+---
+
+## 快速开始
+
+环境要求：**Node.js >= 18**（核心代码零第三方依赖，可直接使用 Node.js v22 运行）。
+
+```bash
+# 运行六层架构端到端冒烟测试（内置规则兜底与合成默认轨迹，无需 GPU 或本地模型）
+node src/test_smoke.mjs
+```
+
+接入本地 `Qwen3.5-0.8B` 推理服务：
+
+```bash
+# 以双并行槽位启动 llama-server，隔离 Slot 0 与 Slot 1 的 KV Cache
+llama-server -m ./Qwen3.5-0.8B.gguf --parallel 2 --host 127.0.0.1 --port 8080
+```
+
+在代码中使用引擎：
+
+```js
+import { createAvatarEngine, FRAME_DT, applyFrameToVRM } from './src/index.mjs';
+
+const engine = createAvatarEngine({
+  llamaServerUrl: 'http://127.0.0.1:8080',
+  enableRuleFallback: true,
+});
+
+// 启动本地 HTTP 网关（/api/health, /api/state, /api/message, /api/release）
+await engine.gateway.startServer({ host: '127.0.0.1', port: 3000 });
+
+// 20Hz 控制循环（每 50ms 推进一帧）
+const frame = engine.motionController.step(FRAME_DT);
+engine.telemetry.record(frame.telemetry);
+// applyFrameToVRM(vrm, frame);
+```
+
+---
+
+## 深入阅读
+
+完整的双槽位输入/输出契约、三层控身参数规格、六层模块职责边界、约束求解与滤波公式以及 HTTP 接口说明，请参阅 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
