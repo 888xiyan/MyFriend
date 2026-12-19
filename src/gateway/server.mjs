@@ -43,6 +43,10 @@ export class AvatarGateway {
     // 同步底座状态偏好
     this.motionController.isResting = base.rest;
     this.motionController.activityIntensity = base.intensity;
+    const baseOut = {
+      ...base,
+      state: base.rest ? 'idle' : base.intensity > 0.7 ? 'activity' : 'chat',
+    };
 
     if (operation === 'release') {
       this.motionController.releaseAction();
@@ -52,6 +56,12 @@ export class AvatarGateway {
       return {
         ok: true,
         operation,
+        base: baseOut,
+        intents: [],
+        actions: [],
+        expression: 'neutral',
+        gesture: 'none',
+        engagement: 'short',
         slot0Source: intentResp.source,
         slot1Called: false,
         queuedActions: 0,
@@ -69,6 +79,11 @@ export class AvatarGateway {
       return {
         ok: true,
         operation,
+        base: baseOut,
+        intents,
+        expression: this.motionController.currentExpression,
+        gesture: 'none',
+        engagement: 'short',
         slot0Source: intentResp.source,
         slot1Called: false,
         actions: intents.map((a) => a.actionKey),
@@ -80,6 +95,12 @@ export class AvatarGateway {
       return {
         ok: true,
         operation,
+        base: baseOut,
+        intents: [],
+        actions: [],
+        expression: this.motionController.currentExpression,
+        gesture: 'none',
+        engagement: 'short',
         slot0Source: intentResp.source,
         slot1Called: false,
         reply: '这个动作暂时还不在我的动作库里哦。',
@@ -96,10 +117,33 @@ export class AvatarGateway {
 
     this.motionController.isSpeaking = true;
     this.motionController.setExpression(dlg.expression);
+    const chatIntents = [];
     if (dlg.gesture === 'left_wave') {
       this.motionController.triggerAction({ actionKey: 'left-挥手' });
+      chatIntents.push({
+        actionKey: 'left-挥手',
+        part: 'arm',
+        side: 'left',
+        action: '挥手',
+        height: 'mid',
+        amplitude: 0.85,
+        speed: 1.0,
+        hold: 0,
+        delay: 0,
+      });
     } else if (dlg.gesture === 'right_wave') {
       this.motionController.triggerAction({ actionKey: 'right-挥手' });
+      chatIntents.push({
+        actionKey: 'right-挥手',
+        part: 'arm',
+        side: 'right',
+        action: '挥手',
+        height: 'mid',
+        amplitude: 0.85,
+        speed: 1.0,
+        hold: 0,
+        delay: 0,
+      });
     }
 
     this.#pushHistory('user', text);
@@ -108,6 +152,9 @@ export class AvatarGateway {
     return {
       ok: true,
       operation: 'chat',
+      base: baseOut,
+      intents: chatIntents,
+      actions: chatIntents.map((a) => a.actionKey),
       slot0Source: intentResp.source,
       slot1Called: true,
       slot1Source: dlgResp.source,
@@ -120,11 +167,13 @@ export class AvatarGateway {
     if (this.history.length > 16) this.history = this.history.slice(-16);
   }
 
-  /** 启动本地 HTTP 服务 */
-  startServer({ host = '127.0.0.1', port = 3000 } = {}) {
+  /** 启动本地 HTTP 服务（默认端口 8769，与演示页及 docs 契约统一） */
+  startServer({ host = '127.0.0.1', port = 8769 } = {}) {
     this.server = createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
         res.end();
@@ -157,7 +206,8 @@ export class AvatarGateway {
         }
         if (req.method === 'POST' && req.url === '/api/message') {
           const body = await readJsonBody(req);
-          const result = await this.handleMessage(String(body.text ?? ''), {
+          const inputText = String(body.text ?? body.message ?? '');
+          const result = await this.handleMessage(inputText, {
             interrupt: Boolean(body.interrupt),
           });
           res.writeHead(200);

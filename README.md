@@ -107,8 +107,8 @@ const engine = createAvatarEngine({
   enableRuleFallback: true,
 });
 
-// 启动本地 HTTP 网关（/api/health, /api/state, /api/message, /api/release）
-await engine.gateway.startServer({ host: '127.0.0.1', port: 3000 });
+// 启动本地 HTTP 网关（默认 127.0.0.1:8769，暴露 /api/health, /api/state, /api/message, /api/release）
+await engine.gateway.startServer({ host: '127.0.0.1', port: 8769 });
 
 // 20Hz 控制循环（每 50ms 推进一帧）
 const frame = engine.motionController.step(FRAME_DT);

@@ -36,6 +36,8 @@ export function sanitizeIntentPayload(raw) {
       actionKey,
       part: item.part === 'arm' || item.part === 'head' || item.part === 'torso' || item.part === 'body' ? item.part : 'arm',
       side: item.side === 'left' || item.side === 'right' || item.side === 'center' ? item.side : 'right',
+      action: String(item.action ?? ''),
+      height: item.height === 'low' || item.height === 'mid' || item.height === 'high' ? item.height : 'mid',
       amplitude: clamp(item.amplitude, 0, 1.2, 0.9),
       speed: clamp(item.speed, 0.3, 2.0, 1.0),
       hold: clamp(item.hold, 0, 10, 0),
