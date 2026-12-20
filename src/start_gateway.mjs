@@ -38,6 +38,8 @@ await engine.gateway.startServer({ host, port });
 console.log(`MyFriend gateway listening on http://${host}:${port}`);
 console.log(`llama-server: ${llamaServerUrl}`);
 console.log(`enableRuleFallback: ${enableRuleFallback}`);
+console.log(`weightsMode: ${engine.weightsMode}`);
+console.log(`assetMode: ${engine.assetMode}`);
 
 if (warmupOnStart) {
   const warmupDeadline = Date.now() + Number(process.env.WARMUP_WAIT_MS ?? 90000);

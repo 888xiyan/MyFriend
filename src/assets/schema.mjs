@@ -126,6 +126,133 @@ export function computeSkeletonHash(boneNames = BONE_NAMES_53) {
 
 export const EXPECTED_SKELETON_HASH = computeSkeletonHash(BONE_NAMES_53);
 
+/** 地面高度（米）。FK 脚底接触以此为基准。 */
+export const GROUND_Y = 0;
+
+/**
+ * 静息骨长：子骨相对父骨的局部平移（米），T-pose / VRM 归一化骨架。
+ * 用于 hips → upperLeg → lowerLeg → foot → toes 前向运动学。
+ */
+export const REST_LOCAL_OFFSETS = Object.freeze({
+  hips: [0, 0, 0],
+  spine: [0, 0.098, 0],
+  chest: [0, 0.112, 0],
+  upperChest: [0, 0.108, 0],
+  neck: [0, 0.078, 0],
+  head: [0, 0.092, 0],
+  leftShoulder: [0.046, 0.062, 0],
+  leftUpperArm: [0.118, 0, 0],
+  leftLowerArm: [0.248, 0, 0],
+  leftHand: [0.222, 0, 0],
+  rightShoulder: [-0.046, 0.062, 0],
+  rightUpperArm: [-0.118, 0, 0],
+  rightLowerArm: [-0.248, 0, 0],
+  rightHand: [-0.222, 0, 0],
+  leftUpperLeg: [0.088, -0.052, 0],
+  leftLowerLeg: [0, -0.398, 0],
+  leftFoot: [0, -0.392, 0.018],
+  leftToes: [0, -0.028, 0.118],
+  rightUpperLeg: [-0.088, -0.052, 0],
+  rightLowerLeg: [0, -0.398, 0],
+  rightFoot: [0, -0.392, 0.018],
+  rightToes: [0, -0.028, 0.118],
+  leftThumbMetacarpal: [0.028, -0.012, 0.018],
+  leftThumbProximal: [0.032, -0.008, 0.012],
+  leftThumbDistal: [0.026, -0.004, 0.008],
+  leftIndexProximal: [0.078, 0, 0.012],
+  leftIndexIntermediate: [0.036, 0, 0],
+  leftIndexDistal: [0.024, 0, 0],
+  leftMiddleProximal: [0.082, 0, 0],
+  leftMiddleIntermediate: [0.040, 0, 0],
+  leftMiddleDistal: [0.026, 0, 0],
+  leftRingProximal: [0.076, 0, -0.010],
+  leftRingIntermediate: [0.036, 0, 0],
+  leftRingDistal: [0.024, 0, 0],
+  leftLittleProximal: [0.066, 0, -0.020],
+  leftLittleIntermediate: [0.028, 0, 0],
+  leftLittleDistal: [0.020, 0, 0],
+  rightThumbMetacarpal: [-0.028, -0.012, 0.018],
+  rightThumbProximal: [-0.032, -0.008, 0.012],
+  rightThumbDistal: [-0.026, -0.004, 0.008],
+  rightIndexProximal: [-0.078, 0, 0.012],
+  rightIndexIntermediate: [-0.036, 0, 0],
+  rightIndexDistal: [-0.024, 0, 0],
+  rightMiddleProximal: [-0.082, 0, 0],
+  rightMiddleIntermediate: [-0.040, 0, 0],
+  rightMiddleDistal: [-0.026, 0, 0],
+  rightRingProximal: [-0.076, 0, -0.010],
+  rightRingIntermediate: [-0.036, 0, 0],
+  rightRingDistal: [-0.024, 0, 0],
+  rightLittleProximal: [-0.066, 0, -0.020],
+  rightLittleIntermediate: [-0.028, 0, 0],
+  rightLittleDistal: [-0.020, 0, 0],
+  leftEye: [0.032, 0.028, 0.072],
+});
+
+/** 父骨索引；hips 为 -1 */
+export const BONE_PARENT_INDEX = Object.freeze(
+  BONE_NAMES_53.map((name) => {
+    const parent = {
+      hips: null,
+      spine: 'hips',
+      chest: 'spine',
+      upperChest: 'chest',
+      neck: 'upperChest',
+      head: 'neck',
+      leftShoulder: 'upperChest',
+      leftUpperArm: 'leftShoulder',
+      leftLowerArm: 'leftUpperArm',
+      leftHand: 'leftLowerArm',
+      rightShoulder: 'upperChest',
+      rightUpperArm: 'rightShoulder',
+      rightLowerArm: 'rightUpperArm',
+      rightHand: 'rightLowerArm',
+      leftUpperLeg: 'hips',
+      leftLowerLeg: 'leftUpperLeg',
+      leftFoot: 'leftLowerLeg',
+      leftToes: 'leftFoot',
+      rightUpperLeg: 'hips',
+      rightLowerLeg: 'rightUpperLeg',
+      rightFoot: 'rightLowerLeg',
+      rightToes: 'rightFoot',
+      leftThumbMetacarpal: 'leftHand',
+      leftThumbProximal: 'leftThumbMetacarpal',
+      leftThumbDistal: 'leftThumbProximal',
+      leftIndexProximal: 'leftHand',
+      leftIndexIntermediate: 'leftIndexProximal',
+      leftIndexDistal: 'leftIndexIntermediate',
+      leftMiddleProximal: 'leftHand',
+      leftMiddleIntermediate: 'leftMiddleProximal',
+      leftMiddleDistal: 'leftMiddleIntermediate',
+      leftRingProximal: 'leftHand',
+      leftRingIntermediate: 'leftRingProximal',
+      leftRingDistal: 'leftRingIntermediate',
+      leftLittleProximal: 'leftHand',
+      leftLittleIntermediate: 'leftLittleProximal',
+      leftLittleDistal: 'leftLittleIntermediate',
+      rightThumbMetacarpal: 'rightHand',
+      rightThumbProximal: 'rightThumbMetacarpal',
+      rightThumbDistal: 'rightThumbProximal',
+      rightIndexProximal: 'rightHand',
+      rightIndexIntermediate: 'rightIndexProximal',
+      rightIndexDistal: 'rightIndexIntermediate',
+      rightMiddleProximal: 'rightHand',
+      rightMiddleIntermediate: 'rightMiddleProximal',
+      rightMiddleDistal: 'rightMiddleIntermediate',
+      rightRingProximal: 'rightHand',
+      rightRingIntermediate: 'rightRingProximal',
+      rightRingDistal: 'rightRingIntermediate',
+      rightLittleProximal: 'rightHand',
+      rightLittleIntermediate: 'rightLittleProximal',
+      rightLittleDistal: 'rightLittleIntermediate',
+      leftEye: 'head',
+    }[name];
+    return parent ? BONE_NAMES_53.indexOf(parent) : -1;
+  }),
+);
+
+export const REST_HIP_HEIGHT = 0.92;
+
 /** 校验元数据中的骨架哈希、采样率与骨骼数 */
 export function validateAssetMetadata(meta) {
   if (!meta || typeof meta !== 'object') {

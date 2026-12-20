@@ -108,8 +108,8 @@ flowchart LR
 1. **底座采样与残差衰减**：查表采样 53 骨目标姿态并应用三次 Hermite 接缝残差。
 2. **局部轨道融合**：对激活的局部动作按五次缓动包络进行四元数 `slerp` 融合。
 3. **自发朝向叠加**：每 `0.25s`（5 帧）调用岭回归朝向模型与 AR(4) 先验，积分更新 `hips yaw`。
-4. **支撑脚接触检测 + 带约束非线性最小二乘求解**（[constraints.mjs](../src/motion/constraints.mjs)）：
-   - 检测双脚支撑接触状态与根部高度误差。
+4. **支撑脚接触检测 + 带约束非线性最小二乘求解**（[fk.mjs](../src/motion/fk.mjs)、[constraints.mjs](../src/motion/constraints.mjs)）：
+   - 用 53 骨静息骨长做前向运动学，计算左右脚底世界坐标、离地高度与水平滑移，再据此判定支撑接触与根部高度误差。
    - 阻尼最小二乘优化根位移与核心关节旋转增量（最多 **4 轮求解**）。
    - 若违背硬约束，执行最多 **8 轮恢复回缩**；仍失败则**回退并保留上一帧可行姿态**，绝不将穿帮帧交给渲染层。
 5. **四元数局部切空间临界阻尼平滑**（[smoother.mjs](../src/motion/smoother.mjs)）：
@@ -138,8 +138,8 @@ flowchart LR
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | 返回服务状态、llama-server 健康探测、规则兜底开关、生命周期（`cold` / `warming` / `ready` / `released`）以及 Slot 0/1 延迟与 KV Cache 指标。 |
-| `GET` | `/api/state` | 返回当前情绪、指令队列深度以及 `10Hz / 15s` 滑窗遥测快照。 |
+| `GET` | `/api/health` | 返回服务状态、llama-server 健康探测、规则兜底开关、动作资产模式（`assetMode`: `real` / `fallback`）、决策权重模式（`weightsMode`: `real` / `fallback`）、生命周期（`cold` / `warming` / `ready` / `released`）以及 Slot 0/1 延迟与 KV Cache 指标。 |
+| `GET` | `/api/state` | 返回当前情绪、指令队列深度、`10Hz / 15s` 滑窗遥测快照，以及 `assetMode` / `weightsMode`。 |
 | `POST` | `/api/message` | 统一消息入口，请求体 `{ text, interrupt?, current_state?, active_intents? }`（兼容旧字段 `message`）。必经 Slot 0；仅 `chat` 模式调用 Slot 1。返回 `{ ok, operation, base, intents, actions, slot0Source, slot1Called, expression, gesture, engagement, reply? }`。 |
 | `POST` | `/api/release` | 中断当前队列与局部动作，回到自然底座并重置情绪为 `neutral`。 |
 
@@ -148,11 +148,14 @@ flowchart LR
 ## 6. 资产校验与扩展建议
 
 1. **挂载真实权重与轨迹**：
-   - 将训练好的 `codes.bin` / `idle.bin` / `trajectories/*.bin` 通过 `TrajectoryStore.loadBaseCodes()` / `registerLocalClip()` 加载，启动时会自动核对 `sampleRateHz === 20`、`boneCount === 53` 与 `skeletonHash`。
-   - 将导出的 MLP 权重 JSON 传入 `BodyTransitionModel`、`BasePolicyModel` 即可替换默认的确定性初始化权重。
+   - 默认从 `assets/motion/` 加载 `codes.bin` / `idle.bin` / `trajectories/*.bin`。`TrajectoryStore.loadFromDirectorySync()` 会核对 `sampleRateHz === 20`、`boneCount === 53` 与 `skeletonHash`。复现资产生成：`node src/build_motion_assets.mjs`。
+   - 资产或权重缺失时输出告警，并分别标记 `assetMode: "fallback"` / `weightsMode: "fallback"`。
+   - 决策权重默认从 `models/decision/*.json` 加载；`createAvatarEngine()` 会核对 `modelType`、维度、`paramCount` 与 `skeletonHash`。复现训练：`node src/train_phase2.mjs`。
 2. **扩展新动作**：
    - 在 `src/assets/trajectory_store.mjs` 注册新的 `.bin` 轨道与骨骼掩码；
    - 在 `src/semantic/action_registry.mjs` 增加别名与白名单标准动作键；
    - 在 `src/semantic/prompts.mjs` 的 Slot 0 few-shot 中补充 1~2 组中文示例。
 3. **验证方式**：
-   - 运行 `node src/test_smoke.mjs`，自动校验参数量规格（28,080 / 1,103）、53 骨 / 13 情绪枚举、Slot 0/1 分流逻辑（指令模式不调 Slot 1）、120 帧 20Hz 求解管线、`10Hz / 15s` 遥测滑窗及 VRM 适配器写入。
+   - 运行 `npm test`，用 Node 内置测试覆盖四元数、Hermite/五次包络、平滑器、防火墙、资产哈希与双脚 FK。
+   - 运行 `npm run test:smoke`，自动校验参数量规格（28,080 / 1,103 / 205 / 905）、53 骨 / 13 情绪枚举、Slot 0/1 分流逻辑（指令模式不调 Slot 1）、120 帧 20Hz 求解管线、`10Hz / 15s` 遥测滑窗、VRM 适配器写入，以及 `/api/health` 与 `/api/state` 中的 `assetMode` / `weightsMode`。
+   - 运行 `node src/test_phase2.mjs`，校验序列划分、权重哈希与训练权重加载。

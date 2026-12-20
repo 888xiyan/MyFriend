@@ -71,7 +71,9 @@ export class MotionController {
       fallbackKey: actionKey,
       availableClipIds: [...this.store.localClips.keys()],
     });
-    const clipId = this.store.localClips.has(actionKey) ? actionKey : chosen.clipId;
+    const clipId = this.store.localClips.has(actionKey)
+      ? actionKey
+      : (chosen.clipId && this.store.localClips.has(chosen.clipId) ? chosen.clipId : actionKey);
     const clip = this.store.localClips.get(clipId);
     if (!clip) return false;
 

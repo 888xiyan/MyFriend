@@ -1,6 +1,23 @@
 HAST-SEC/
-models/
+models/llm/
+models/needle/*.cact
+models/needle/*.safetensors
 runtime/
 *.gguf
 *.gguf.part
+*.cact
+*.safetensors
 docs/phase1-metrics.json
+docs/phase2-metrics.json
+
+# Python / local train leftovers
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# OS
+.DS_Store

@@ -16,11 +16,13 @@ import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry, neuralHub = null, idleReleaseMs = 5 * 60 * 1000 } = {}) {
+  constructor({ llmClient, motionController, telemetry, neuralHub = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
     this.neuralHub = neuralHub;
+    this.weightsMode = weightsMode;
+    this.assetMode = assetMode;
     this.lifecycle = new LLMProcessLifecycle({
       idleReleaseMs,
       onHealth: () => this.llmClient.probeHealth(),
@@ -282,6 +284,8 @@ export class AvatarGateway {
             llamaServer: this.llmClient.baseUrl,
             llama,
             fallbackEnabled: this.llmClient.enableRuleFallback,
+            weightsMode: this.weightsMode,
+            assetMode: this.assetMode,
             lifecycle: this.lifecycle.snapshot(),
             metrics: this.llmClient.snapshotMetrics(),
           }));
@@ -295,6 +299,8 @@ export class AvatarGateway {
             queueDepth: this.queue.size,
             telemetry: this.telemetry.snapshot(),
             snapshot: this.neuralHub ? this.neuralHub.snapshot() : null,
+            weightsMode: this.weightsMode,
+            assetMode: this.assetMode,
           }));
           return;
         }

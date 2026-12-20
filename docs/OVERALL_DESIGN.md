@@ -284,7 +284,7 @@ sequenceDiagram
 
 1. **阶段 A（单机协议闭环，✅ 已落地）**：已在 [src/protocol/](../src/protocol/) 新增 `envelopes` / `lock_manager` / `state_store` / `body_adapter` / `hub`，接入 `vrm_main` 和模拟 `lamp_living`（虚拟灯），并在 [src/test_smoke.mjs](../src/test_smoke.mjs) 通过 `accepted`、`busy`、`preempted`、`already_on`、`unsupported`、`stale_state`、`cmd_id` 去重与租约超时自动回收校验。
 2. **阶段 B（接真大脑与反射弧）**：接入本地 `Qwen3.5-0.8B`（`llama-server --parallel 2`）与可插拔云端模型接口；抽象 `Needle 3` 反射弧适配器与置信度升级路由，验证快慢双通路防失忆。
-3. **阶段 C（真实动作资产与物理 FK）**：按 [plane.md](./plane.md) 补齐 `.bin`/`.vrma` 轨迹库、决策模型训练权重与双脚 FK 支撑检测。
+3. **阶段 C（真实动作资产与物理 FK，✅ 已落地）**：已接入 `assets/motion/` 的 `20Hz / 53 骨` `.bin` 轨迹库、决策模型训练权重、显式 `assetMode` / `weightsMode` fallback，以及基于静息骨长的双脚 FK 支撑检测。
 4. **阶段 D（接入真实外设 / BLE）**：基于同一 `BodyAdapter` + `CapabilityManifest` 接入真实智能灯或桌面机器人/小车，压测断连重连、弱网重传与急停抢占。
 
 ---

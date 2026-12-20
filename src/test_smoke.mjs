@@ -16,6 +16,9 @@ import {
 } from './index.mjs';
 import { BODY_TRANSITION_SPEC } from './decision/body_transition.mjs';
 import { BASE_POLICY_SPEC } from './decision/base_policy.mjs';
+import { HEADING_MODEL_SPEC } from './decision/heading_model.mjs';
+import { AR4_PRIOR_SPEC } from './decision/ar4_prior.mjs';
+import { SKILL_SELECTOR_SPEC } from './decision/skill_selector.mjs';
 import { countMLPParams } from './decision/math_net.mjs';
 
 async function main() {
@@ -32,6 +35,10 @@ async function main() {
   );
   assert.equal(BONE_NAMES_53.length, 53, '骨骼数应为 53');
   assert.equal(EXPRESSION_ENUM.length, 13, '情绪枚举数应为 13');
+  assert.equal(HEADING_MODEL_SPEC.expectedParams, 205, '朝向岭回归参数量应为 205');
+  assert.equal(AR4_PRIOR_SPEC.expectedParams, 905, 'AR(4) 参数量应为 905');
+  assert.ok(SKILL_SELECTOR_SPEC.clipParams >= 3900 && SKILL_SELECTOR_SPEC.clipParams <= 15000);
+  assert.ok(SKILL_SELECTOR_SPEC.cycleParams >= 3900 && SKILL_SELECTOR_SPEC.cycleParams <= 15000);
 
   // 1.1 方案一确定性意图编码器校验（24 维 + VA 坐标 + 存在标志位）
   const vecExplicitZero = encodeIntentVector({
@@ -62,7 +69,9 @@ async function main() {
   assert.equal(vecMissing[20], 0, '缺失 amplitude 时存在标志位应为 0');
   assert.equal(vecMissing[22], 0, '缺失 hold 时存在标志位应为 0');
 
-  const engine = createAvatarEngine({ useSyntheticAssets: true, enableRuleFallback: true });
+  const engine = createAvatarEngine({ enableRuleFallback: true });
+  assert.equal(engine.assetMode, 'real', '挂载真实动作资产后 assetMode 应为 real');
+  assert.equal(engine.weightsMode, 'real', '挂载训练权重后 weightsMode 应为 real');
 
   // 2. 指令模式：只经 Slot 0，绝不调 Slot 1
   const cmdResp = await engine.gateway.handleMessage('把左手举过头顶');
@@ -265,6 +274,15 @@ async function main() {
   );
   assert.equal(rAfterExpire.receipt.status, 'accepted', '租约过期后应自动释放，不产生永久 busy');
 
+  await engine.gateway.startServer({ host: '127.0.0.1', port: 0 });
+  const { port } = engine.gateway.server.address();
+  const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.json());
+  const state = await fetch(`http://127.0.0.1:${port}/api/state`).then((r) => r.json());
+  assert.equal(health.assetMode, 'real');
+  assert.equal(health.weightsMode, 'real');
+  assert.equal(state.assetMode, 'real');
+  assert.equal(state.weightsMode, 'real');
+
   await engine.gateway.close();
   console.log('SMOKE_TEST_OK', {
     frames: 120,
@@ -274,6 +292,8 @@ async function main() {
     fallbackCount: engine.telemetry.snapshot().fallbackCount,
     bodies: hub.listManifests().map((m) => m.body_id),
     snapshotVersion: hub.snapshot().state_version,
+    weightsMode: engine.weightsMode,
+    assetMode: engine.assetMode,
   });
 }
 

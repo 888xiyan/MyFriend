@@ -43,17 +43,32 @@ flowchart TD
 ```text
 MyFriend/
 ├── README.md                  # 项目简介（本文件）
+├── LICENSE                    # MIT；第三方模型/运行时/参考库协议见文内说明
+├── package.json               # ESM 工程入口：start / test / test:smoke / lint
 ├── docs/
 │   ├── ARCHITECTURE.md        # 详细设计与协议文档（双槽位、三层控身、六层架构、数学管线）
+│   ├── OVERALL_DESIGN.md      # 整体演进设计（大脑 / 协议 / 多种身体）
+│   ├── NEEDLE_TRAINING.md     # Needle 3 中文反射弧多轮训练方案
 │   └── plane.md               # 四阶段落地计划
+├── assets/motion/             # 自有 20Hz / 53 骨 codes.bin、idle.bin 与局部动作轨迹
 ├── models/llm/                # 本地 GGUF 权重（gitignore，不入库）
+├── models/decision/           # 训练导出的决策模型权重 JSON
+├── models/needle/             # Needle 工具契约、数据集与评测脚本；权重文件不入库
 ├── runtime/                   # 本地 llama-server 二进制（gitignore，不入库）
+├── test/                      # node:test 单元测试（四元数、包络、防火墙、资产哈希、FK）
 └── src/
     ├── index.mjs              # 统一装配入口
     ├── start_llama.mjs        # 启动 llama-server --parallel 2
     ├── start_gateway.mjs      # 启动本地网关 127.0.0.1:8769
+    ├── train_phase2.mjs       # 训练 5 个决策模型并导出权重
+    ├── build_motion_assets.mjs # 生成 assets/motion 自有轨迹库
+    ├── convert_assets.mjs     # 可选：本地转换外部 20Hz 轨迹
+    ├── lint.mjs               # 零依赖语法检查
     ├── test_smoke.mjs         # 零依赖端到端冒烟测试
     ├── test_phase1_e2e.mjs    # 阶段一真模型联调（关闭规则兜底）
+    ├── test_phase2.mjs        # 阶段二权重规格、哈希校验与加载验收
+    ├── training/              # 训练数据集生成（20Hz / 53 骨，按序列划分）
+    │   └── dataset.mjs
     ├── assets/                # 第 5 层：协议常量、53 骨定义、.bin 轨迹库加载与采样
     │   ├── schema.mjs
     │   └── trajectory_store.mjs
@@ -69,9 +84,11 @@ MyFriend/
     │   ├── heading_model.mjs
     │   ├── base_policy.mjs
     │   ├── skill_selector.mjs
-    │   └── ar4_prior.mjs
+    │   ├── ar4_prior.mjs
+    │   └── weight_io.mjs
     ├── motion/                # 第 6 层：四元数代数、混合、约束求解、临界阻尼与 20Hz 主控
     │   ├── quat.mjs
+    │   ├── fk.mjs
     │   ├── blending.mjs
     │   ├── constraints.mjs
     │   ├── smoother.mjs
@@ -99,8 +116,15 @@ MyFriend/
 环境要求：**Node.js >= 18**（核心代码零第三方依赖，可直接使用 Node.js v22 运行）。
 
 ```bash
-# 运行六层架构端到端冒烟测试（内置规则兜底与合成默认轨迹，无需 GPU 或本地模型）
-node src/test_smoke.mjs
+# 生成/校验自有动作资产，并运行单元测试与冒烟测试（无需 GPU 或本地模型）
+npm run build:assets
+npm test
+npm run test:smoke
+npm run lint
+
+# 在真实 assets/motion 轨迹上复现决策模型训练，并验收权重加载
+npm run train
+node src/test_phase2.mjs
 ```
 
 接入本地 `Qwen3.5-0.8B` 推理服务：
@@ -145,3 +169,4 @@ engine.telemetry.record(frame.telemetry);
 - **整体演进设计（一个大脑 + 一套协议 + 多种身体）**：[docs/OVERALL_DESIGN.md](docs/OVERALL_DESIGN.md)
 - **现行 v0.1 架构与数学管线**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **开发与落地计划**：[docs/plane.md](docs/plane.md)
+- **Needle 3 中文反射弧多轮训练方案**：[docs/NEEDLE_TRAINING.md](docs/NEEDLE_TRAINING.md)

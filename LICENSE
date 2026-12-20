@@ -1,0 +1,48 @@
+MIT License
+
+Copyright (c) 2026 MyFriend contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-party notices
+
+This repository's original source code, documentation, authored motion assets
+under assets/motion/, and trained decision weights under models/decision/ are
+covered by the MIT License above.
+
+The following materials are not part of that grant and keep their own terms:
+
+1. HAST-SEC reference library (local, gitignored)
+   The optional HAST-SEC/ tree is a third-party non-commercial reference.
+   It is not redistributed with MyFriend. Converted derivatives, if produced
+   locally by src/convert_assets.mjs --from-hast, remain subject to the
+   HAST-SEC license and must not be committed as MyFriend assets.
+
+2. llama.cpp runtime (local, gitignored under runtime/)
+   llama.cpp is MIT-licensed by its authors. See runtime/llama-*/LICENSE
+   when the binary package is present.
+
+3. Qwen3.5-0.8B GGUF weights (local, gitignored under models/llm/)
+   Qwen model weights are governed by the Qwen license published with the
+   model. They are not redistributed by this repository.
+
+4. VRM models loaded by the demo page
+   Any .vrm avatar used at runtime keeps the license of that avatar file.

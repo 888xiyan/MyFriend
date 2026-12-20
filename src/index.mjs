@@ -2,12 +2,15 @@
  * MyFriend 统一入口：装配 6 层解耦动作与对话引擎。
  */
 
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TrajectoryStore } from './assets/trajectory_store.mjs';
 import { AR4AngularPrior } from './decision/ar4_prior.mjs';
 import { BasePolicyModel } from './decision/base_policy.mjs';
 import { BodyTransitionModel } from './decision/body_transition.mjs';
 import { HeadingRidgeModel } from './decision/heading_model.mjs';
 import { SkillSelectorModel } from './decision/skill_selector.mjs';
+import { defaultDecisionWeightDir, loadDecisionWeights } from './decision/weight_io.mjs';
 import { AvatarGateway } from './gateway/server.mjs';
 import { MotionController } from './motion/controller.mjs';
 import { TelemetryWindow } from './presentation/telemetry.mjs';
@@ -15,19 +18,70 @@ import { VirtualLampBody, VRMBodyAdapter } from './protocol/body_adapter.mjs';
 import { NeuralHub } from './protocol/hub.mjs';
 import { DualSlotLLMClient } from './semantic/llm_client.mjs';
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+export function defaultMotionAssetDir(rootDir = ROOT) {
+  return resolve(rootDir, 'assets/motion');
+}
+
+function loadMotionAssets(trajectoryStore, options) {
+  const assetDir = options.motionAssetDir ?? defaultMotionAssetDir(ROOT);
+  if (options.useSyntheticAssets === true) {
+    console.warn('[MyFriend] assetMode=fallback: using synthetic trajectories');
+    trajectoryStore.initSyntheticDefaults();
+    return { assetMode: 'fallback', assetDir, assetSource: 'synthetic' };
+  }
+
+  try {
+    const loaded = trajectoryStore.loadFromDirectorySync(assetDir);
+    if (loaded) {
+      return {
+        assetMode: 'real',
+        assetDir,
+        assetSource: trajectoryStore.assetSource,
+      };
+    }
+    console.warn(`[MyFriend] assetMode=fallback: motion assets missing at ${assetDir}; using synthetic trajectories`);
+  } catch (err) {
+    console.warn(`[MyFriend] assetMode=fallback: failed to load motion assets (${err?.message ?? err}); using synthetic trajectories`);
+    trajectoryStore.reset();
+  }
+  trajectoryStore.initSyntheticDefaults();
+  return { assetMode: 'fallback', assetDir, assetSource: 'synthetic' };
+}
+
 export function createAvatarEngine(options = {}) {
   // 第 5 层：资产与协议层
   const trajectoryStore = new TrajectoryStore();
-  if (options.useSyntheticAssets !== false) {
-    trajectoryStore.initSyntheticDefaults();
-  }
+  const assets = loadMotionAssets(trajectoryStore, options);
+  const assetMode = assets.assetMode;
 
-  // 第 4 层：动作决策层
-  const bodyTransition = new BodyTransitionModel({ seed: options.seed ?? 13 });
-  const headingModel = new HeadingRidgeModel();
-  const basePolicy = new BasePolicyModel({ seed: 29 });
-  const skillSelector = new SkillSelectorModel({ seed: 71 });
-  const ar4Prior = new AR4AngularPrior();
+  // 第 4 层：动作决策层（优先加载训练权重，缺失时显式 fallback）
+  const weightDir = options.decisionWeightDir ?? defaultDecisionWeightDir(ROOT);
+  let loaded = { ok: false, weightsMode: 'fallback' };
+  if (options.loadDecisionWeights === false) {
+    console.warn('[MyFriend] weightsMode=fallback: decision weight loading disabled; using deterministic placeholder weights');
+  } else {
+    loaded = loadDecisionWeights(weightDir);
+    if (!loaded.ok) {
+      console.warn(`[MyFriend] weightsMode=fallback: decision weights missing at ${weightDir}; using deterministic placeholder weights`);
+    }
+  }
+  const weightsMode = loaded.ok ? 'real' : 'fallback';
+  const bodyTransition = new BodyTransitionModel({
+    seed: options.seed ?? 13,
+    weights: loaded.ok ? loaded.bodyTransition : null,
+  });
+  const headingModel = new HeadingRidgeModel({ weights: loaded.ok ? loaded.heading : null });
+  const basePolicy = new BasePolicyModel({
+    seed: 29,
+    weights: loaded.ok ? loaded.basePolicy : null,
+  });
+  const skillSelector = new SkillSelectorModel({
+    seed: 71,
+    weights: loaded.ok ? loaded.skillSelector : null,
+  });
+  const ar4Prior = new AR4AngularPrior({ weights: loaded.ok ? loaded.ar4Prior : null });
 
   // 第 6 层：姿态混合与求解层（20Hz 主控管线）
   const motionController = new MotionController({
@@ -63,6 +117,8 @@ export function createAvatarEngine(options = {}) {
     telemetry,
     neuralHub,
     idleReleaseMs: options.idleReleaseMs,
+    weightsMode,
+    assetMode,
   });
 
   return {
@@ -79,6 +135,10 @@ export function createAvatarEngine(options = {}) {
     vrmBody,
     virtualLamp,
     gateway,
+    weightsMode,
+    assetMode,
+    decisionWeightDir: weightDir,
+    motionAssetDir: assets.assetDir,
   };
 }
 
@@ -97,7 +157,10 @@ export {
   createCommandEnvelope,
   createReceiptEnvelope,
 } from './protocol/envelopes.mjs';
+export { loadDecisionWeights } from './decision/weight_io.mjs';
 export { NeuralHub } from './protocol/hub.mjs';
 export { ResourceLockManager } from './protocol/lock_manager.mjs';
 export { StateStore } from './protocol/state_store.mjs';
 export { VRMBodyAdapter, VirtualLampBody } from './protocol/body_adapter.mjs';
+export { detectSupportContact } from './motion/constraints.mjs';
+export { forwardKinematics, footSolePosition, snapRootToGround } from './motion/fk.mjs';

@@ -1,14 +1,15 @@
 /**
- * 第 6 层：姿态混合与求解层 — 支撑脚接触检测、骨长/限位硬验收与带约束非线性最小二乘求解。
+ * 第 6 层：姿态混合与求解层 — 双脚 FK 支撑检测、骨长/限位硬验收与带约束求解。
  *
  * 管线对应：
- * - 支撑脚接触检测（避免滑步与浮空）
- * - 带约束非线性最小二乘求解（优化根位移与核心关节旋转增量，最多 4 轮求解 / 8 轮恢复）
+ * - 基于 53 骨静息骨长的前向运动学，计算左右脚世界位置、离地高度与水平滑移
+ * - 带约束求解（最多 4 轮求解 / 8 轮恢复）
  * - 失败时回退并保留上一帧可行姿态
  * - 骨长与关节限位硬验收
  */
 
-import { BONE_NAMES_53, CORE_BONE_INDICES_21 } from '../assets/schema.mjs';
+import { BONE_NAMES_53, CORE_BONE_INDICES_21, GROUND_Y } from '../assets/schema.mjs';
+import { footSolePosition, forwardKinematics } from './fk.mjs';
 import { quatApplyRotVec, quatToRotVec, rotVecToQuat } from './quat.mjs';
 
 /** 简化的关键关节旋转限位（弧度） */
@@ -28,22 +29,67 @@ export const JOINT_LIMITS = Object.freeze({
   rightLowerLeg: 2.2,
 });
 
-/** 默认支撑脚检测结果 */
-export function detectSupportContact(pose, prevRootPos = null) {
-  const height = pose.rootPos[1];
-  const vx = prevRootPos ? pose.rootPos[0] - prevRootPos[0] : 0;
-  const vz = prevRootPos ? pose.rootPos[2] - prevRootPos[2] : 0;
-  const speed = Math.hypot(vx, vz);
+const CONTACT_HEIGHT = 0.035;
+const CONTACT_SPEED = 0.03; // 每帧水平位移（米），20Hz 下约 0.6 m/s
 
-  // 简化模型：基于根部高度与水平速度判断双脚/单脚接触权重
-  const footGroundY = 0.92;
-  const heightErr = height - footGroundY;
-  const grounded = Math.abs(heightErr) < 0.08 && speed < 0.12;
+function horizSpeed(cur, prev) {
+  if (!prev) return 0;
+  return Math.hypot(cur[0] - prev[0], cur[2] - prev[2]);
+}
+
+function heightContact(height) {
+  if (height < -0.04) return 0;
+  return Math.max(0, 1 - Math.max(0, height - GROUND_Y) / CONTACT_HEIGHT);
+}
+
+function contactWeight(height, speed) {
+  const planted = heightContact(height);
+  const speedScore = Math.max(0, 1 - speed / CONTACT_SPEED);
+  return Math.max(0, Math.min(1, planted * (0.45 + 0.55 * speedScore)));
+}
+
+function isPlanted(height) {
+  return heightContact(height) >= 0.55;
+}
+
+/** 基于双脚 FK 的支撑接触检测 */
+export function detectSupportContact(pose, prevPose = null) {
+  const fk = forwardKinematics(pose);
+  const prevFk = prevPose ? forwardKinematics(prevPose) : null;
+  const leftSole = footSolePosition(fk, 'left');
+  const rightSole = footSolePosition(fk, 'right');
+  const prevLeft = prevFk ? footSolePosition(prevFk, 'left') : null;
+  const prevRight = prevFk ? footSolePosition(prevFk, 'right') : null;
+
+  const leftHeight = leftSole[1] - GROUND_Y;
+  const rightHeight = rightSole[1] - GROUND_Y;
+  const leftSpeed = horizSpeed(leftSole, prevLeft);
+  const rightSpeed = horizSpeed(rightSole, prevRight);
+  const leftFoot = contactWeight(leftHeight, leftSpeed);
+  const rightFoot = contactWeight(rightHeight, rightSpeed);
+  const leftPlanted = isPlanted(leftHeight);
+  const rightPlanted = isPlanted(rightHeight);
+  const support = Math.max(leftFoot, rightFoot);
+  const supportHeight =
+    support > 1e-6
+      ? (leftSole[1] * leftFoot + rightSole[1] * rightFoot) / Math.max(1e-6, leftFoot + rightFoot)
+      : Math.min(leftSole[1], rightSole[1]);
+  const heightError = supportHeight - GROUND_Y;
+  const grounded = leftPlanted || rightPlanted;
+  const slip = (leftPlanted && leftSpeed > CONTACT_SPEED) || (rightPlanted && rightSpeed > CONTACT_SPEED);
+
   return {
-    leftFoot: grounded ? 1.0 : 0.4,
-    rightFoot: grounded ? 1.0 : 0.4,
-    heightError: heightErr,
+    leftFoot,
+    rightFoot,
+    leftHeight,
+    rightHeight,
+    leftSpeed,
+    rightSpeed,
+    leftSole,
+    rightSole,
+    heightError,
     grounded,
+    slip,
   };
 }
 
@@ -57,7 +103,7 @@ function clampRotVec(q, maxAngle) {
 }
 
 /** 骨长与关节限位硬验收 */
-export function verifyHardConstraints(pose, expectedRootHeightRange = [0.75, 1.15]) {
+export function verifyHardConstraints(pose, expectedRootHeightRange = [0.55, 1.25]) {
   const [minY, maxY] = expectedRootHeightRange;
   const rootY = pose.rootPos[1];
   if (!Number.isFinite(rootY) || rootY < minY || rootY > maxY) {
@@ -80,12 +126,17 @@ export function verifyHardConstraints(pose, expectedRootHeightRange = [0.75, 1.1
       }
     }
   }
+
+  const contact = detectSupportContact(pose);
+  if (contact.leftHeight < -0.04 || contact.rightHeight < -0.04) {
+    return { ok: false, reason: 'foot penetrated ground' };
+  }
   return { ok: true, reason: null };
 }
 
 /**
- * 带约束非线性最小二乘求解器（阻尼 Gauss-Newton 近似）。
- * 目标：最小化支撑脚高度误差 + 核心关节限位违背 + 相对目标姿态的正则偏差。
+ * 带约束求解器。
+ * 目标：支撑脚落到地面、抑制滑步、核心关节限位投影；失败则回退上一帧。
  */
 export class ConstrainedPoseSolver {
   constructor({ maxSolverRounds = 4, maxRecoveryRounds = 8 } = {}) {
@@ -99,21 +150,24 @@ export class ConstrainedPoseSolver {
       rotations: targetPose.rotations.map((q) => [...q]),
     };
 
-    const contact = detectSupportContact(cur, lastFeasiblePose?.rootPos);
+    let contact = detectSupportContact(cur, lastFeasiblePose);
     let solverRounds = 0;
     let recoveryRounds = 0;
     let residual = Math.abs(contact.heightError);
 
-    // 主求解循环（最多 4 轮）
     for (let r = 0; r < this.maxSolverRounds; r++) {
       solverRounds += 1;
-      const errY = 0.92 - cur.rootPos[1];
-      const damping = 0.65; // Levenberg-Marquardt 阻尼因子
-      if (contact.grounded && Math.abs(errY) > 1e-4) {
-        cur.rootPos[1] += errY * damping;
+      contact = detectSupportContact(cur, lastFeasiblePose);
+      const damping = 0.65;
+      if (contact.grounded && Math.abs(contact.heightError) > 1e-4) {
+        cur.rootPos[1] -= contact.heightError * damping;
       }
 
-      // 对核心 21 骨检查并施加限位投影
+      if (contact.slip && lastFeasiblePose) {
+        cur.rootPos[0] = cur.rootPos[0] * 0.35 + lastFeasiblePose.rootPos[0] * 0.65;
+        cur.rootPos[2] = cur.rootPos[2] * 0.35 + lastFeasiblePose.rootPos[2] * 0.65;
+      }
+
       let maxViolation = 0;
       for (const idx of CORE_BONE_INDICES_21) {
         const name = BONE_NAMES_53[idx];
@@ -126,11 +180,11 @@ export class ConstrainedPoseSolver {
         }
       }
 
-      residual = Math.abs(0.92 - cur.rootPos[1]) + maxViolation;
+      residual = Math.abs(contact.heightError) + maxViolation + (contact.slip ? 0.02 : 0);
       if (residual < 1e-3) break;
     }
 
-    // 验收与恢复循环（最多 8 轮，向 lastFeasiblePose 逐步回缩）
+    contact = detectSupportContact(cur, lastFeasiblePose);
     let check = verifyHardConstraints(cur);
     while (!check.ok && recoveryRounds < this.maxRecoveryRounds && lastFeasiblePose) {
       recoveryRounds += 1;
@@ -146,8 +200,8 @@ export class ConstrainedPoseSolver {
       check = verifyHardConstraints(cur);
     }
 
+    contact = detectSupportContact(cur, lastFeasiblePose);
     if (!check.ok && lastFeasiblePose) {
-      // 最终回退：保留上一帧可行姿态，绝不向渲染层输出穿帮/非法姿态
       return {
         pose: {
           rootPos: [...lastFeasiblePose.rootPos],

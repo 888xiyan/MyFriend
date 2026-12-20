@@ -1,0 +1,74 @@
+{
+  "sampleRateHz": 20,
+  "boneCount": 53,
+  "skeletonHash": "86a08bdbb765ec49",
+  "frameDim": 178,
+  "source": "myfriend-authored",
+  "entries": [
+    {
+      "id": 0,
+      "offset": 0,
+      "frames": 60
+    },
+    {
+      "id": 1,
+      "offset": 10680,
+      "frames": 60
+    },
+    {
+      "id": 2,
+      "offset": 21360,
+      "frames": 60
+    },
+    {
+      "id": 3,
+      "offset": 32040,
+      "frames": 60
+    },
+    {
+      "id": 4,
+      "offset": 42720,
+      "frames": 60
+    },
+    {
+      "id": 5,
+      "offset": 53400,
+      "frames": 60
+    },
+    {
+      "id": 6,
+      "offset": 64080,
+      "frames": 60
+    },
+    {
+      "id": 7,
+      "offset": 74760,
+      "frames": 60
+    },
+    {
+      "id": 8,
+      "offset": 85440,
+      "frames": 60
+    },
+    {
+      "id": 9,
+      "offset": 96120,
+      "frames": 60
+    },
+    {
+      "id": 10,
+      "offset": 106800,
+      "frames": 60
+    },
+    {
+      "id": 11,
+      "offset": 117480,
+      "frames": 60
+    },
+    {
+      "id": 12,
+      "offset": 128160,
+      "frames": 60
+    }
+  ]
+}

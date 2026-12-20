@@ -2,7 +2,7 @@
 
 本文档规划 MyFriend 从“可运行的六层架构原型”推进到“真本地 Qwen 0.8B + 真动作资产/权重 + 双脚 FK 约束 + 实机演示”的四个阶段。
 
-> 当前进度基线：阶段 1 已完成。本地 `llama-server --parallel 2` 已加载 `Qwen3.5-0.8B` Q8_0，Slot 0 / Slot 1 真模型联调通过，网关在 `enableRuleFallback: false` 下完成 4 类指令验收。真实 `.bin`/`.vrma` 轨迹库与训练后的决策模型权重仍待阶段 2/3 接入。
+> 当前进度基线：阶段 1、阶段 2 与阶段 3 已完成。本地 `llama-server --parallel 2` 已加载 `Qwen3.5-0.8B` Q8_0，Slot 0 / Slot 1 真模型联调通过。5 个决策模型已由 `node src/train_phase2.mjs` 在真实 `assets/motion/` 轨迹上复现训练并导出到 `models/decision/`。运行时默认加载 `codes.bin` / `idle.bin` / `trajectories/*.bin`，`/api/health` 与 `/api/state` 暴露 `assetMode` 与 `weightsMode`；双脚支撑检测基于 53 骨 FK。阶段 4 实机演示仍待进行。
 
 ---
 
@@ -80,6 +80,14 @@ flowchart LR
 - 每个模型均可由单一脚本复现训练并导出权重 JSON。
 - 参数量与 `ARCHITECTURE.md` 规格一致，加载时通过维度与哈希校验。
 
+### 阶段 2 落地记录
+- 数据集：`src/training/dataset.mjs` 生成 40 条 `20Hz / 53 骨 / 178 维` 序列，按序列 32/8 划分训练与验证。阶段 2 当时用同一协议下的合成序列完成可复现训练闭环；阶段 3 已改为从 `assets/motion/` 真实轨迹采样并重训。
+- 训练入口：`node src/train_phase2.mjs`；验收：`node src/test_phase2.mjs`。
+- 权重：`models/decision/{body_transition,heading,base_policy,skill_selector,ar4_prior}.json`，字段含 `modelType`、`inDim`、`hiddenDim`、`outDim`、`paramCount`、`skeletonHash`、`version`。
+- 规格：转移 28,080、策略 1,103、朝向 205、技能选择器 8,032 + 4,034、AR(4) 905。
+- 验证集：转移 Top-1 `0.7102` / Top-3 `0.983` / 困惑度 `1.8952`；策略 Top-1 `1.0`；朝向 yaw RMSE `0.007614`；技能片段与周期 Top-1 均为 `1.0`；AR(4) 速度 MSE `0.000877`，优于 persistence。详细数字见 `docs/phase2-metrics.json`。
+- 运行时：`createAvatarEngine()` 默认加载上述权重，`/api/health` 暴露 `weightsMode: "real"`。
+
 ---
 
 ## 专项演进：意图编码器（方案二 / 方案三）
@@ -141,6 +149,14 @@ flowchart LR
 - 挂载真实资产与权重时，`assetMode === "real"` 且 `weightsMode === "real"`；缺失时明确输出 fallback 告警且不静默伪装。
 - `detectSupportContact()` 使用真实 FK 脚部位置检测滑步与着地。
 - `npm test` 与 `npm run test:smoke` 全部通过。
+
+### 阶段 3 落地记录
+- 资产：`node src/build_motion_assets.mjs` 生成本仓库自有 `assets/motion/`，含 `codes.bin`（`48 × 80 × 178`）、`idle.bin`（13 段 × 60 帧）以及举手/挥手 `trajectories/*.bin` 与 JSON 元数据（起止帧、`boneMask`、`skeletonHash=86a08bdbb765ec49`）。HAST-SEC 参考库为非商业许可且骨骼顺序不同，不入库；本地可选 `node src/convert_assets.mjs --from-hast` 仅供研究转换。
+- 加载：`TrajectoryStore.loadFromDirectorySync()` 同步读取真实资产；`createAvatarEngine()` 默认挂载该目录。缺资产或校验失败时 `console.warn` 并设置 `assetMode: "fallback"`。
+- 权重：缺失时同样告警并设置 `weightsMode: "fallback"`。`/api/health` 与 `/api/state` 同时返回 `assetMode` 与 `weightsMode`。
+- FK：`src/motion/fk.mjs` 按静息骨长计算 53 骨世界坐标；`detectSupportContact()` 用左右脚底高度与水平位移判定着地、支撑切换与滑步。约束求解按支撑脚高度误差修正根位移。
+- 工程：根目录 `package.json`、`LICENSE`（MIT，并区分 HAST-SEC / llama.cpp / Qwen 协议）、`test/*.mjs`（`node:test`）。
+- 验收：真实资产与权重下 `assetMode === "real"` 且 `weightsMode === "real"`；`npm test`、`npm run test:smoke`、`npm run lint` 通过。决策模型已在真实轨迹上重训，指标见 `docs/phase2-metrics.json`。
 
 ---
 

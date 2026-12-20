@@ -1,0 +1,20 @@
+{
+  "name": "myfriend",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Local 0.8B language model + tiny decision nets + 20Hz constrained VRM companion engine",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/start_gateway.mjs",
+    "test": "node --test test/*.mjs",
+    "test:smoke": "node src/test_smoke.mjs",
+    "test:phase2": "node src/test_phase2.mjs",
+    "lint": "node src/lint.mjs",
+    "build:assets": "node src/build_motion_assets.mjs",
+    "train": "node src/train_phase2.mjs"
+  }
+}

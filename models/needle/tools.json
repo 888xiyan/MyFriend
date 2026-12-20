@@ -1,0 +1,61 @@
+[
+  {
+    "name": "raise_arm",
+    "description": "Raise the left arm, right arm, or both arms. Use when the user asks to lift a hand or raise an arm overhead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": ["left", "right", "both"],
+          "description": "Which arm to raise: left, right, or both"
+        },
+        "height": {
+          "type": "string",
+          "enum": ["mid", "high"],
+          "description": "Raise height. high means overhead."
+        }
+      },
+      "required": ["side"]
+    }
+  },
+  {
+    "name": "wave",
+    "description": "Wave the left hand, right hand, or both hands as a greeting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": ["left", "right", "both"],
+          "description": "Which hand to wave: left, right, or both"
+        }
+      },
+      "required": ["side"]
+    }
+  },
+  {
+    "name": "release_pose",
+    "description": "Stop the current gesture, lower the arms, and return to a resting pose.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "set_lamp",
+    "description": "Turn the living-room lamp on or off.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": ["on", "off"],
+          "description": "Lamp power state"
+        }
+      },
+      "required": ["power"]
+    }
+  }
+]
