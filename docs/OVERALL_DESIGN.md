@@ -15,53 +15,67 @@
 
 ---
 
-## 2. 全局分层架构
+## 2. 全局分层架构（边缘设备与大模型彻底分离）
+
+核心演进原则：**边缘设备主控零 LLM 依赖、断网可自治**；大模型（本地 `0.8B` 或云端）只是通过异步连接投递结构化信封的普通输入源之一，与本地按键、语音、反射弧平权。
+
+### 2.1 边缘设备主控闭环
+
+```mermaid
+flowchart TD
+    subgraph 边缘设备主控["边缘设备主控 (零 LLM 依赖)"]
+        A(获取自身状态) --> B(等待输入)
+        B -->|异步| C((云端连接))
+
+        D((本地输入)) --> F(结构化输入)
+        B --> F
+        E((云端输入)) --> F
+
+        F --> G{判断<br/>输入优先级<br/>与自身状态}
+        G -->|no| H(返回回执)
+        G -->|yes| I(状态更新与加锁)
+
+        I -->|异步执行| J(执行)
+        J -->|异常/超时| K(异常状态更新与释放锁)
+        J -->|执行完成| L(完成状态更新与释放锁)
+    end
+    H -.->|异步回执| C
+    K -.->|异步回执| C
+    L -.->|异步回执| C
+```
+
+落地闭环的三个关键硬约束：
+1. **回执异步推回输入源（`H / K / L → C`）**：状态变更与 `ReceiptEnvelope` 异步回推给云端/本地大脑，且默认 `retry_allowed: false`，确保大模型能自然接话且不失忆、不死循环。
+2. **可取消句柄防覆盖（`AbortSignal` + `cmd_id`）**：高优先级新输入穿过 `G` 进入 `I` 时，立即触发旧 `J` 的 `AbortController.abort()`；旧 `J` 退出时校验是否已被抢占，严禁覆盖新状态。
+3. **执行看门狗（Watchdog）**：异步执行 `J` 绑定超时计时器，异常或超时强制走 `K` 分支释放资源锁并回到安全态。
+
+### 2.2 双端部署拓扑
 
 ```mermaid
 flowchart TB
     User["用户 (文字 / 语音 / 快捷按钮)"]
 
-    subgraph Brain["模型层 (大脑 - 可插拔)"]
-        CloudLLM["云端 / 本地大模型 (慢路径: 复杂规划 / 闲聊 / 接话)"]
+    subgraph Brain["Brain 进程 (模型层 - 可随时重启/换模型/断网)"]
+        CloudLLM["云端 / 本地大模型 (Qwen 0.8B / API 大模型)"]
+        Needle["翻译层 / 反射弧 (Needle 3)"]
     end
 
-    subgraph Reflex["翻译层 (反射弧)"]
-        Needle["Needle 3 超轻量快路径 (短口语 → 严格 JSON)"]
-        Encoder["encoder.mjs 确定性编码器 (JSON → 定长向量)"]
-    end
-
-    subgraph Hub["协议与仲裁层 (神经中枢)"]
-        Router["路由与优先级仲裁 (epoch / seq / 置信度升级)"]
+    subgraph Edge["Edge 进程 (边缘设备主控 - 零 LLM 依赖)"]
+        EdgeRT["EdgeRuntime (结构化输入 F → 仲裁 G → 状态 I → 异步执行 J)"]
         LockMgr["层级资源锁与租约管理 (Lease / Watchdog / 幂等去重)"]
-        ReceiptBus["结构化回执总线 (busy / preempted / already_on / ...)"]
-    end
-
-    subgraph State["记忆与状态层 (本体感觉)"]
-        Snapshot["低频语义状态快照 (state_version / CAS)"]
-        EventLog["事件与动作回写日志 (防止大小脑失忆)"]
-    end
-
-    subgraph Bodies["多种身体适配层 (Capability Manifest 注册)"]
+        State["StateStore 低频语义快照 (state_version / CAS)"]
         VRM["身体 A: VRM 虚拟人 (20Hz 求解 + 13 情绪)"]
         Lamp["身体 B: 智能灯 / 虚拟灯 (开关 / 亮度)"]
-        Robot["身体 C: 桌面机器人 / 小车 (轮子 / 头部)"]
     end
 
-    User --> Router
-    Router -->|确定性短指令| Needle
-    Router -->|复杂/否定/指代/闲聊| CloudLLM
-    Needle -->|意图 JSON| LockMgr
-    Needle -->|需连续控制| Encoder
-    CloudLLM -->|意图 JSON| LockMgr
-    LockMgr -->|CAS 校验 / 状态查询| Snapshot
-    LockMgr -->|仲裁后指令| Bodies
-    Bodies -->|状态变更 / 执行结果| ReceiptBus
-    Bodies -->|低频事件| EventLog
-    EventLog --> Snapshot
-    Snapshot -->|双向同步摘要| CloudLLM
-    ReceiptBus -->|receipt 事件 (禁默认重试)| CloudLLM
-    ReceiptBus --> EventLog
-    Encoder --> VRM
+    User -->|对话/复杂指令| Brain
+    User -->|本地按键/急停/反射| EdgeRT
+    Brain -->|下行: CommandEnvelope (HTTP/WS/BLE)| EdgeRT
+    EdgeRT -.->|上行: StateSnapshot / ReceiptEnvelope| Brain
+    EdgeRT --> LockMgr
+    EdgeRT --> State
+    EdgeRT -->|异步执行 + AbortSignal| VRM
+    EdgeRT -->|异步执行 + AbortSignal| Lamp
 ```
 
 ### 四大核心层职责边界
@@ -276,7 +290,9 @@ sequenceDiagram
 | 意图编码器 | [src/decision/intent_encoder.mjs](../src/decision/intent_encoder.mjs) | 保留 24 维确定性拼装；后续按 [plane.md](./plane.md) 演进 `texts.bin` 与轻量投影层 |
 | 神经中枢（仲裁与锁） | [src/gateway/queue.mjs](../src/gateway/queue.mjs)、[src/gateway/firewall.mjs](../src/gateway/firewall.mjs)、[src/gateway/server.mjs](../src/gateway/server.mjs) | 将单一 `epoch` 队列升级为 **层级资源锁表 + Lease Watchdog + `cmd_id` 幂等缓存 + 回执总线**；防火墙保留白名单与物理限位 |
 | 本体感觉（状态层） | [src/presentation/telemetry.mjs](../src/presentation/telemetry.mjs) | 拆分高频 `TelemetryWindow`（仅 UI 看板用）与低频语义 `StateStore`（带 `state_version` 与 CAS，双向同步给大脑） |
-| 多种身体 | [src/presentation/vrm_adapter.mjs](../src/presentation/vrm_adapter.mjs) | 将 VRM 封装为第一个实现 `BodyAdapter` + `CapabilityManifest` 的身体；新增一个模拟 `VirtualLampBody` 用于无硬件联调 |
+| 多种身体 | [src/presentation/vrm_adapter.mjs](../src/presentation/vrm_adapter.mjs) | 将 VRM 封装为第一个实现 `BodyAdapter` + `CapabilityManifest` 的身体；新增模拟 `VirtualLampBody` 用于无硬件联调 |
+| 边缘主控（零 LLM） | `src/edge/runtime.mjs`、`src/edge/server.mjs` | 独立运行“获取自身状态 → 等待输入 → 异步云端连接 → 结构化输入 → 优先级/状态仲裁 → 异步执行（AbortSignal + Watchdog）→ 完成/异常回写”闭环 |
+| 大脑服务（可插拔） | `src/brain/service.mjs` | 与边缘端彻底解耦，只通过 `CommandEnvelope` 下行和 `StateSnapshot` / `ReceiptEnvelope` 上行与边缘端通信 |
 
 ---
 

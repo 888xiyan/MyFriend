@@ -11,6 +11,9 @@ import { BodyTransitionModel } from './decision/body_transition.mjs';
 import { HeadingRidgeModel } from './decision/heading_model.mjs';
 import { SkillSelectorModel } from './decision/skill_selector.mjs';
 import { defaultDecisionWeightDir, loadDecisionWeights } from './decision/weight_io.mjs';
+import { BrainService } from './brain/service.mjs';
+import { EdgeRuntime } from './edge/runtime.mjs';
+import { EdgeServer } from './edge/server.mjs';
 import { AvatarGateway } from './gateway/server.mjs';
 import { MotionController } from './motion/controller.mjs';
 import { TelemetryWindow } from './presentation/telemetry.mjs';
@@ -110,6 +113,18 @@ export function createAvatarEngine(options = {}) {
   neuralHub.registerBody(vrmBody);
   neuralHub.registerBody(virtualLamp);
 
+  // 边缘设备主控运行时（零 LLM 依赖，断网可自治）
+  const edgeRuntime = new EdgeRuntime({ hub: neuralHub });
+  const edgeServer = new EdgeServer({ runtime: edgeRuntime });
+
+  // 解耦的大脑服务（只通过 CommandEnvelope / ReceiptEnvelope 与边缘端通信）
+  const brainService = new BrainService({
+    llmClient,
+    sendToEdge: (env) => edgeRuntime.submitCloud(env),
+    getEdgeSnapshot: () => edgeRuntime.getOwnState(),
+  });
+  edgeRuntime.onReceipt((receipt) => brainService.handleReceipt(receipt));
+
   // 第 2 层：网关与编排层
   const gateway = new AvatarGateway({
     llmClient,
@@ -132,6 +147,9 @@ export function createAvatarEngine(options = {}) {
     llmClient,
     telemetry,
     neuralHub,
+    edgeRuntime,
+    edgeServer,
+    brainService,
     vrmBody,
     virtualLamp,
     gateway,
@@ -162,5 +180,8 @@ export { NeuralHub } from './protocol/hub.mjs';
 export { ResourceLockManager } from './protocol/lock_manager.mjs';
 export { StateStore } from './protocol/state_store.mjs';
 export { VRMBodyAdapter, VirtualLampBody } from './protocol/body_adapter.mjs';
+export { EdgeRuntime } from './edge/runtime.mjs';
+export { EdgeServer } from './edge/server.mjs';
+export { BrainService } from './brain/service.mjs';
 export { detectSupportContact } from './motion/constraints.mjs';
 export { forwardKinematics, footSolePosition, snapRootToGround } from './motion/fk.mjs';
