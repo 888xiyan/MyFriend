@@ -1,0 +1,14 @@
+[
+  {"query": "把左手举过头顶", "expect": [{"name": "raise_arm", "arguments": {"side": "left"}}]},
+  {"query": "抬起右臂到头顶", "expect": [{"name": "raise_arm", "arguments": {"side": "right"}}]},
+  {"query": "两只手都举起来", "expect": [{"name": "raise_arm", "arguments": {"side": "both"}}]},
+  {"query": "左手挥一挥", "expect": [{"name": "wave", "arguments": {"side": "left"}}]},
+  {"query": "跟大家挥挥右手", "expect": [{"name": "wave", "arguments": {"side": "right"}}]},
+  {"query": "双手一起挥手", "expect": [{"name": "wave", "arguments": {"side": "both"}}]},
+  {"query": "先把手放下来休息", "expect": [{"name": "release_pose"}]},
+  {"query": "把客厅灯打开", "expect": [{"name": "set_lamp", "arguments": {"power": "on"}}]},
+  {"query": "把灯关上吧", "expect": [{"name": "set_lamp", "arguments": {"power": "off"}}]},
+  {"query": "今天心情不错，陪我聊聊", "expect": []},
+  {"query": "来个后空翻", "expect": []},
+  {"query": "不要举起右手", "expect": []}
+]

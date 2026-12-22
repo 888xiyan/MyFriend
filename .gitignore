@@ -2,6 +2,9 @@ HAST-SEC/
 models/llm/
 models/needle/*.cact
 models/needle/*.safetensors
+models/needle/metrics/
+models/needle/r1_smoke16.jsonl
+models/needle/r1f_smoke16.jsonl
 runtime/
 *.gguf
 *.gguf.part
