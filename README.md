@@ -104,6 +104,27 @@ LLM（或反射弧）输出的 JSON 包含离散字符串、情绪枚举、连�
 
 ---
 
+## 桌面轮足狗（`src_dog`）
+
+作为 MyFriend「多种身体」路线下的独立硬件仿真分支，[`src_dog/`](src_dog/) 存放**异构轮足桌面机器狗**（前轮随动 + 后腿驱动）的 MuJoCo 仿真与后续控制代码；真机硬件另议。完整说明见 [src_dog/README.md](src_dog/README.md)。
+
+- **总体计划（5 阶段，按顺序推进，当前进度：阶段 1 进行中）**：
+  1. **仿真（占位）**：在 MuJoCo 中用简化体与理想 PD 验证构型、重心、差速 + 姿态（`robot.xml`、`play.py`）。
+  2. **建模**：与草图一致的 CAD / MJCF（肩高 ~20 cm、身长 ~25 cm，极限屈伸无干涉）。
+  3. **测配件**：单买样机验证舵机 / 轮毂电机 / 电池 / BEC 的扭矩、电流、温升与延迟。
+  4. **训练 MLP**：构建 Gym / mjlab 环境训练轻量策略（观测：陀螺、投影重力、关节角/速、上一拍动作、速度/姿态 command；动作：腿目标角 + 后轮目标速），导出 ONNX 或权重与 manifest。
+  5. **仿真（对齐）**：用实测参数升级高保真仿真（力矩曲线、摩擦、延迟、电流限），对齐并微调 MLP，通过回归测试后再上真机。
+- **阶段 1 v0 约定**：身长约 25 cm、机身高约 12 cm、腿长约 8 cm、质心略后移；前侧 1 俯仰 + 脚端球（代万向轮），后侧髋俯仰 + 膝 + 轮毂速度驱动；支持键盘遥控（`W/S` 前进/后退、`A/D` 差速转向、`Space` 停轮、`1/2/3` 站立/趴下/抬头、`Q` 退出）。
+
+```bash
+PY=/home/yhy/Projects/MyFriend/test/duck_test/microduck_rl/.venv/bin/python
+
+cd /home/yhy/Projects/MyFriend/src_dog
+MUJOCO_GL=egl $PY play.py    # 无显示器时用 egl；有桌面可省略
+```
+
+---
+
 ## 目录结构
 
 ```text
@@ -113,6 +134,10 @@ MyFriend/
 │   ├── OVERALL_DESIGN.md      # ★ 主设计文档：整体架构、边缘闭环、信封/回执/锁/Manifest 契约
 │   ├── ARCHITECTURE.md        # v0.1 模块细节、双槽位提示词与 20Hz 数学管线
 │   └── plane.md               # 开发与演进计划（LLM 联调、决策模型训练、意图编码器方案二/三、资产与 FK）
+├── src_dog/                   # 桌面轮足狗（前轮随动 + 后腿驱动）MuJoCo 仿真与控制分支
+│   ├── README.md              # 5 阶段计划与运行说明
+│   ├── robot.xml              # MuJoCo 模型 v0（占位）
+│   └── play.py                # 键盘遥控（无 MLP）
 └── src/
     ├── index.mjs              # 统一装配入口
     ├── test_smoke.mjs         # 全链路与协议仲裁冒烟测试
@@ -214,4 +239,5 @@ engine.telemetry.record(frame.telemetry);
 
 - **★ 整体架构与协议设计（推荐先读）**：[docs/OVERALL_DESIGN.md](docs/OVERALL_DESIGN.md)
 - **v0.1 实现细节、双槽位提示词与数学管线**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **桌面轮足狗（`src_dog`）计划与运行说明**：[src_dog/README.md](src_dog/README.md)
 - **开发与演进计划**：[docs/plane.md](docs/plane.md)

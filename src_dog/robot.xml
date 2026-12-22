@@ -1,0 +1,108 @@
+<!--
+  v0 桌面轮足狗：方块机身 + 前被动脚球 + 后主动轮。
+  单位 m、kg、rad。站高：腿 0.08 + 机身半高 0.06 ≈ 肩 0.14（机身顶 0.20）。
+-->
+<mujoco model="desk_wheelleg_v0">
+  <compiler angle="radian" inertiafromgeom="true"/>
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+
+  <default>
+    <joint damping="0.08" armature="0.002" frictionloss="0.02"/>
+    <geom friction="1.0 0.1 0.001" condim="3"/>
+    <motor ctrlrange="-1 1" ctrllimited="true"/>
+  </default>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" width="512" height="512"
+             rgb1="0.2 0.25 0.3" rgb2="0.25 0.3 0.35"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance="0.1"/>
+    <material name="body" rgba="0.45 0.55 0.7 1"/>
+    <material name="leg" rgba="0.35 0.35 0.38 1"/>
+    <material name="wheel" rgba="0.15 0.15 0.18 1"/>
+    <material name="caster" rgba="0.9 0.55 0.2 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 1.5" dir="0 0 -1" diffuse="0.9 0.9 0.85"/>
+    <geom name="floor" type="plane" size="3 3 0.05" material="grid"/>
+
+  <body name="trunk" pos="0 0 0.18">
+      <freejoint name="root"/>
+      <inertial pos="-0.02 0 0" mass="0.45" diaginertia="0.0008 0.0012 0.0014"/>
+      <geom name="trunk_geom" type="box" size="0.125 0.055 0.06" material="body" mass="0.45"/>
+
+      <body name="fl_shoulder" pos="0.11 0.05  -0.06">
+        <joint name="fl_pitch" axis="0 1 0" range="-1.0 1.2"/>
+        <geom type="capsule" fromto="0 0 0  0 0 -0.08" size="0.012" material="leg" mass="0.02"/>
+        <body name="fl_foot" pos="0 0 -0.08">
+          <geom name="fl_caster" type="sphere" size="0.009" material="caster" mass="0.01"/>
+        </body>
+      </body>
+
+      <body name="fr_shoulder" pos="0.11 -0.05 -0.06">
+        <joint name="fr_pitch" axis="0 1 0" range="-1.0 1.2"/>
+        <geom type="capsule" fromto="0 0 0  0 0 -0.08" size="0.012" material="leg" mass="0.02"/>
+        <body name="fr_foot" pos="0 0 -0.08">
+          <geom name="fr_caster" type="sphere" size="0.009" material="caster" mass="0.01"/>
+        </body>
+      </body>
+
+      <body name="rl_hip" pos="-0.11 0.05 -0.06">
+        <joint name="rl_hip_pitch" axis="0 1 0" range="-1.4 0.9"/>
+        <geom type="capsule" fromto="0 0 0  0 0 -0.04" size="0.014" material="leg" mass="0.025"/>
+        <body name="rl_thigh" pos="0 0 -0.04">
+          <joint name="rl_knee" axis="0 1 0" range="-0.1 2.2"/>
+          <geom type="capsule" fromto="0 0 0  0 0 -0.04" size="0.012" material="leg" mass="0.02"/>
+          <body name="rl_shank" pos="0 0 -0.04">
+            <geom type="capsule" fromto="0 0 0  0 0 -0.015" size="0.01" material="leg" mass="0.015"/>
+            <body name="rl_wheel" pos="0 0 -0.018">
+              <joint name="rl_wheel_joint" axis="0 1 0"/>
+              <geom name="rl_wheel_geom" type="cylinder" size="0.02 0.008"
+                    euler="1.57 0 0" material="wheel" mass="0.04"/>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="rr_hip" pos="-0.11 -0.05 -0.06">
+        <joint name="rr_hip_pitch" axis="0 1 0" range="-1.4 0.9"/>
+        <geom type="capsule" fromto="0 0 0  0 0 -0.04" size="0.014" material="leg" mass="0.025"/>
+        <body name="rr_thigh" pos="0 0 -0.04">
+          <joint name="rr_knee" axis="0 1 0" range="-0.1 2.2"/>
+          <geom type="capsule" fromto="0 0 0  0 0 -0.04" size="0.012" material="leg" mass="0.02"/>
+          <body name="rr_shank" pos="0 0 -0.04">
+            <geom type="capsule" fromto="0 0 0  0 0 -0.015" size="0.01" material="leg" mass="0.015"/>
+            <body name="rr_wheel" pos="0 0 -0.018">
+              <joint name="rr_wheel_joint" axis="0 1 0"/>
+              <geom name="rr_wheel_geom" type="cylinder" size="0.02 0.008"
+                    euler="1.57 0 0" material="wheel" mass="0.04"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="m_fl" joint="fl_pitch" kp="25" kv="0.8" ctrlrange="-1.0 1.2"/>
+    <position name="m_fr" joint="fr_pitch" kp="25" kv="0.8" ctrlrange="-1.0 1.2"/>
+    <position name="m_rl_hip" joint="rl_hip_pitch" kp="35" kv="1.0" ctrlrange="-1.4 0.9"/>
+    <position name="m_rl_knee" joint="rl_knee" kp="30" kv="0.9" ctrlrange="-0.1 2.2"/>
+    <position name="m_rr_hip" joint="rr_hip_pitch" kp="35" kv="1.0" ctrlrange="-1.4 0.9"/>
+    <position name="m_rr_knee" joint="rr_knee" kp="30" kv="0.9" ctrlrange="-0.1 2.2"/>
+    <velocity name="m_rl_wheel" joint="rl_wheel_joint" kv="0.15" ctrlrange="-40 40"/>
+    <velocity name="m_rr_wheel" joint="rr_wheel_joint" kv="0.15" ctrlrange="-40 40"/>
+  </actuator>
+
+  <keyframe>
+    <key name="stand"
+         qpos="0 0 0.149 1 0 0 0   0.2 0.2  -0.1 0.65  -0.1 0.65   0 0"
+         ctrl="0.2 0.2  -0.1 0.65  -0.1 0.65   0 0"/>
+    <key name="crouch"
+         qpos="0 0 0.14 1 0 0 0   0.5 0.5  -0.9 1.6  -0.9 1.6   0 0"
+         ctrl="0.5 0.5  -0.9 1.6  -0.9 1.6   0 0"/>
+    <key name="look_up"
+         qpos="0 0 0.18 1 0 0 0   -0.35 -0.35  -0.2 0.5  -0.2 0.5   0 0"
+         ctrl="-0.35 -0.35  -0.2 0.5  -0.2 0.5   0 0"/>
+  </keyframe>
+</mujoco>
