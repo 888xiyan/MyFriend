@@ -1,4 +1,5 @@
 HAST-SEC/
+src_duck/
 models/llm/
 models/needle/*.cact
 models/needle/*.safetensors
