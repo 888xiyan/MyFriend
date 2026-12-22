@@ -131,6 +131,7 @@ export function createAvatarEngine(options = {}) {
     motionController,
     telemetry,
     neuralHub,
+    needleClient: options.needleClient ?? null,
     idleReleaseMs: options.idleReleaseMs,
     weightsMode,
     assetMode,

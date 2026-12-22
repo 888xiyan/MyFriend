@@ -138,9 +138,9 @@ flowchart LR
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | 返回服务状态、llama-server 健康探测、规则兜底开关、动作资产模式（`assetMode`: `real` / `fallback`）、决策权重模式（`weightsMode`: `real` / `fallback`）、生命周期（`cold` / `warming` / `ready` / `released`）以及 Slot 0/1 延迟与 KV Cache 指标。 |
+| `GET` | `/api/health` | 返回服务状态、当前 `planner`、Needle 就绪信息、llama-server 健康探测、规则兜底开关、动作资产模式（`assetMode`: `real` / `fallback`）、决策权重模式（`weightsMode`: `real` / `fallback`）、生命周期（`cold` / `warming` / `ready` / `released`）以及 Slot 0/1 延迟与 KV Cache 指标。 |
 | `GET` | `/api/state` | 返回当前情绪、指令队列深度、`10Hz / 15s` 滑窗遥测快照，以及 `assetMode` / `weightsMode`。 |
-| `POST` | `/api/message` | 统一消息入口，请求体 `{ text, interrupt?, current_state?, active_intents? }`（兼容旧字段 `message`）。必经 Slot 0；仅 `chat` 模式调用 Slot 1。返回 `{ ok, operation, base, intents, actions, slot0Source, slot1Called, expression, gesture, engagement, reply? }`。 |
+| `POST` | `/api/message` | 统一消息入口，请求体 `{ text, interrupt?, planner?, connectLlm?, current_state?, active_intents? }`（兼容旧字段 `message`）。默认 `planner=needle`：短指令由 Needle 编译成动作意图；空调用且 `connectLlm !== false` 时升级 Slot 0，仅 `chat` 再调 Slot 1。`planner=llm` 保持原来的双槽位链路。返回 `{ ok, operation, base, intents, actions, slot0Source, slot1Called, expression, gesture, engagement, reply? }`。 |
 | `POST` | `/api/release` | 中断当前队列与局部动作，回到自然底座并重置情绪为 `neutral`。 |
 
 ---

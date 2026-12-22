@@ -4,23 +4,25 @@
  * 接口：
  * - GET  /api/health   健康检查与生命周期状态
  * - GET  /api/state    当前姿态摘要与遥测滑窗
- * - POST /api/message  统一入口：每条消息必经 Slot 0；仅 chat 模式才触发 Slot 1
+ * - POST /api/message  统一入口：默认先走 Needle；空调用且允许时再升级本地模型
  * - POST /api/release  中断当前动作并返回待机底座
  */
 
 import { createServer } from 'node:http';
 import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
+import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry, neuralHub = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
+  constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
     this.neuralHub = neuralHub;
+    this.needleClient = needleClient;
     this.weightsMode = weightsMode;
     this.assetMode = assetMode;
     this.lifecycle = new LLMProcessLifecycle({
@@ -44,10 +46,224 @@ export class AvatarGateway {
     }
   }
 
-  /** 核心消息编排流程：Slot 0 必经，指令模式绝不调 Slot 1 */
-  async handleMessage(text, { interrupt = false } = {}) {
-    await this.#ensureLlmReady();
+  attachNeedleClient(needleClient) {
+    this.needleClient = needleClient;
+  }
+
+  #defaultPlanner() {
+    return this.needleClient?.ready ? 'needle' : 'llm';
+  }
+
+  /**
+   * 核心消息编排：
+   * - planner=needle：先走反射弧；空调用且 connectLlm 时升级本地模型
+   * - planner=llm：保持原来的 Slot 0 / Slot 1 链路
+   */
+  async handleMessage(text, { interrupt = false, planner = null, connectLlm = true } = {}) {
+    const mode = planner === 'llm' || planner === 'needle' ? planner : this.#defaultPlanner();
+    if (mode === 'needle') {
+      return this.#handleNeedleMessage(text, { interrupt, connectLlm: connectLlm !== false });
+    }
+    return this.#handleLlmMessage(text, { interrupt });
+  }
+
+  async #handleNeedleMessage(text, { interrupt = false, connectLlm = true } = {}) {
     const myEpoch = interrupt ? this.queue.interrupt() : this.queue.epoch;
+    if (!this.needleClient?.ready) {
+      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+      return {
+        ok: false,
+        error: this.needleClient?.lastError || 'Needle worker is not ready',
+        planner: 'needle',
+        slot0Source: 'needle',
+        slot1Called: false,
+      };
+    }
+
+    let needleResp;
+    try {
+      needleResp = await this.needleClient.complete(text);
+    } catch (err) {
+      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+      return {
+        ok: false,
+        error: err?.message ?? String(err),
+        planner: 'needle',
+        slot0Source: 'needle',
+        slot1Called: false,
+      };
+    }
+
+    if (this.queue.isStale(myEpoch)) {
+      return { aborted: true, reason: 'superseded by newer command' };
+    }
+
+    const compiled = compileNeedleCalls(needleResp.calls);
+    const needleMeta = {
+      planner: 'needle',
+      needleMs: needleResp.ms ?? null,
+      needleCalls: needleResp.calls ?? [],
+      needleHeld: needleResp.held ?? [],
+      needleReasoning: needleResp.reasoning ?? null,
+    };
+
+    if (!compiled.hit) {
+      if (connectLlm) {
+        const llmResult = await this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+        return { ...llmResult, ...needleMeta, escalated: true, planner: 'llm' };
+      }
+      this.#pushHistory('user', text);
+      return {
+        ok: true,
+        operation: 'chat',
+        base: { switchBase: false, state: 'chat', intensity: 0.45, rest: false },
+        intents: [],
+        actions: [],
+        expression: this.motionController.currentExpression,
+        gesture: 'none',
+        engagement: 'short',
+        reply: '这句需要本地模型处理。当前未连接本地模型。',
+        slot0Source: 'needle',
+        slot1Called: false,
+        queuedActions: 0,
+        escalated: false,
+        ...needleMeta,
+      };
+    }
+
+    return this.#executeNeedlePlan(text, compiled, needleMeta);
+  }
+
+  async #executeNeedlePlan(text, compiled, needleMeta) {
+    const intentCheck = sanitizeIntentPayload({
+      operation: compiled.operation,
+      base: compiled.base,
+      intents: compiled.intents,
+    });
+    if (!intentCheck.ok) {
+      return { ok: false, error: intentCheck.reason, ...needleMeta };
+    }
+
+    const { operation, base, intents } = intentCheck.value;
+    this.motionController.isResting = base.rest;
+    this.motionController.activityIntensity = base.intensity;
+    const baseOut = {
+      ...base,
+      state: base.rest ? 'idle' : base.intensity > 0.7 ? 'activity' : 'chat',
+    };
+
+    if (operation === 'release') {
+      let receipts = [];
+      if (this.neuralHub) {
+        const env = createCommandEnvelope({
+          epoch: this.neuralHub.epoch,
+          priority: 'user_interrupt',
+          source: 'reflex',
+          target_body: 'vrm_main',
+          resources: ['body.whole'],
+          operation: 'release',
+          ttl_ms: 500,
+          idempotent: true,
+          payload: { action: 'release' },
+        });
+        const { receipt, preemptedReceipts } = this.neuralHub.dispatch(env);
+        receipts = [receipt, ...preemptedReceipts];
+      } else {
+        this.motionController.releaseAction();
+        this.motionController.isSpeaking = false;
+        this.motionController.setExpression('neutral');
+      }
+      this.#pushHistory('user', text);
+      return {
+        ok: true,
+        operation,
+        base: baseOut,
+        intents: [],
+        actions: [],
+        receipts,
+        expression: 'neutral',
+        gesture: 'none',
+        engagement: 'short',
+        reply: compiled.reply,
+        slot0Source: 'needle',
+        slot1Called: false,
+        queuedActions: 0,
+        escalated: false,
+        ...needleMeta,
+      };
+    }
+
+    this.motionController.isSpeaking = false;
+    const receipts = [];
+    const acceptedActions = [];
+    for (const act of intents) {
+      this.queue.enqueue(act);
+      if (this.neuralHub) {
+        const env = createCommandEnvelope({
+          epoch: this.neuralHub.epoch,
+          priority: 'normal',
+          source: 'reflex',
+          target_body: 'vrm_main',
+          resources: resolveVRMResources(act.side),
+          operation: 'command',
+          ttl_ms: Math.max(2000, Math.round((act.hold || 0) * 1000)),
+          payload: { ...act, hold_ms: Math.round((act.hold || 0) * 1000) },
+        });
+        const { receipt, preemptedReceipts } = this.neuralHub.dispatch(env);
+        receipts.push(receipt, ...preemptedReceipts);
+        if (receipt.status === 'accepted') acceptedActions.push(act.actionKey);
+      } else {
+        this.motionController.triggerAction({ actionKey: act.actionKey, intent: act });
+        acceptedActions.push(act.actionKey);
+      }
+    }
+
+    let lamp = null;
+    if (compiled.lamp && this.neuralHub) {
+      const env = createCommandEnvelope({
+        epoch: this.neuralHub.epoch,
+        priority: 'normal',
+        source: 'reflex',
+        target_body: 'lamp_living',
+        resources: ['device.power'],
+        operation: 'command',
+        ttl_ms: 1000,
+        idempotent: true,
+        payload: { action: compiled.lamp.power === 'on' ? 'turn_on' : 'turn_off' },
+      });
+      const { receipt, preemptedReceipts } = this.neuralHub.dispatch(env);
+      receipts.push(receipt, ...preemptedReceipts);
+      lamp = {
+        body: 'lamp_living',
+        power: compiled.lamp.power,
+        status: receipt.status,
+      };
+    }
+
+    this.#pushHistory('user', text);
+    return {
+      ok: true,
+      operation: 'command',
+      base: baseOut,
+      intents,
+      receipts,
+      expression: this.motionController.currentExpression,
+      gesture: 'none',
+      engagement: 'short',
+      reply: compiled.reply,
+      slot0Source: 'needle',
+      slot1Called: false,
+      actions: acceptedActions,
+      lamp,
+      escalated: false,
+      ...needleMeta,
+    };
+  }
+
+  /** Slot 0 必经，指令模式绝不调 Slot 1 */
+  async #handleLlmMessage(text, { interrupt = false, epoch = null } = {}) {
+    await this.#ensureLlmReady();
+    const myEpoch = epoch ?? (interrupt ? this.queue.interrupt() : this.queue.epoch);
 
     const intentResp = await this.llmClient.planIntent(text, this.slot0History);
     if (this.queue.isStale(myEpoch)) {
@@ -286,6 +502,8 @@ export class AvatarGateway {
             fallbackEnabled: this.llmClient.enableRuleFallback,
             weightsMode: this.weightsMode,
             assetMode: this.assetMode,
+            planner: this.#defaultPlanner(),
+            needle: this.needleClient ? this.needleClient.snapshot() : { ready: false },
             lifecycle: this.lifecycle.snapshot(),
             metrics: this.llmClient.snapshotMetrics(),
           }));
@@ -349,6 +567,8 @@ export class AvatarGateway {
           const inputText = String(body.text ?? body.message ?? '');
           const result = await this.handleMessage(inputText, {
             interrupt: Boolean(body.interrupt),
+            planner: body.planner ?? null,
+            connectLlm: body.connectLlm,
           });
           res.writeHead(200);
           res.end(JSON.stringify(result));
@@ -369,8 +589,12 @@ export class AvatarGateway {
 
   close() {
     this.lifecycle.release();
-    if (!this.server) return Promise.resolve();
-    return new Promise((resolve) => this.server.close(() => resolve()));
+    const closingNeedle = this.needleClient?.close ? this.needleClient.close() : Promise.resolve();
+    if (!this.server) return closingNeedle;
+    return Promise.all([
+      closingNeedle,
+      new Promise((resolve) => this.server.close(() => resolve())),
+    ]).then(() => undefined);
   }
 }
 

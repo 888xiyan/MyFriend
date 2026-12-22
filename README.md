@@ -175,10 +175,16 @@ node src/test_smoke.mjs
 node src/test_edge_separation.mjs
 ```
 
-启动本地 `Qwen3.5-0.8B` 双槽位推理服务（可选）：
+启动兼容演示页的网关（默认加载训练后的 Needle，监听 `127.0.0.1:8769`）：
 
 ```bash
-llama-server -m ./Qwen3.5-0.8B.gguf --parallel 2 --host 127.0.0.1 --port 8080
+node src/start_gateway.mjs
+```
+
+本地 `Qwen3.5-0.8B` 仍可选。启动后，演示页可切到「Needle + 本地模型」或「仅本地 LLM」：
+
+```bash
+llama-server -m ./models/llm/Qwen3.5-0.8B-Q8_0.gguf --parallel 2 --host 127.0.0.1 --port 8081
 ```
 
 代码中使用解耦双端（或兼容网关）：

@@ -605,8 +605,10 @@
           </div>
 
           <div class="mode-switch" role="tablist" aria-label="解析模式">
-            <button class="mode-opt active" id="mode-builtin" type="button">内置即时解析器（默认）</button>
-            <button class="mode-opt" id="mode-llm" type="button">本地 LLM Hook (:8769)</button>
+            <button class="mode-opt active" id="mode-needle" type="button">Needle 默认 (:8769)</button>
+            <button class="mode-opt" id="mode-needle-llm" type="button">Needle + 本地模型</button>
+            <button class="mode-opt" id="mode-llm" type="button">仅本地 LLM</button>
+            <button class="mode-opt" id="mode-builtin" type="button">内置即时解析器</button>
           </div>
 
           <div class="notice-bar" id="llm-notice"></div>
@@ -691,13 +693,15 @@
         <button class="btn btn-sm" id="btn-close-guide" type="button">关闭</button>
       </div>
       <div class="guide-body">
-        <p>当你在本地浏览器打开此 <code>index.html</code> 时，可切换右侧模式到 <strong>本地 LLM Hook (:8769)</strong>，将自然语言指令转发给本地 Node.js 代理（建议启动 <code>llama-server -m qwen-0.8b.gguf --port 8080 --parallel 2</code>，同时并发槽位 0 做动作 JSON 规划、槽位 1 做对话回复）。</p>
+        <p>当你在本地浏览器打开此演示页时，默认走 <strong>Needle (:8769)</strong> 驱动举手、挥手和放下。需要闲聊或复杂句时，再切到 <strong>Needle + 本地模型</strong>。本地模型仍建议启动 <code>llama-server -m qwen-0.8b.gguf --port 8081 --parallel 2</code>。</p>
         <div>
           <strong>1. 请求/响应契约 (POST <code>http://127.0.0.1:8769/api/message</code>)</strong>
           <div class="code-box">// Request Body
 {
   "text": "举起右手挥手",
   "interrupt": false,
+  "planner": "needle",
+  "connectLlm": false,
   "current_state": "idle",
   "active_intents": []
 }
@@ -716,7 +720,7 @@
     }
   ],
   "actions": ["right-挥手"],
-  "slot0Source": "llm-slot0",
+  "slot0Source": "needle",
   "slot1Called": false,
   "expression": "neutral",
   "gesture": "none",
@@ -1603,7 +1607,7 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
     // =========================================================================
     // 3. BUILT-IN INSTANT INTENT PARSER (ZH/EN) + OPTIONAL LOCAL LLM HOOK
     // =========================================================================
-    let plannerMode = 'builtin'; // 'builtin' | 'llm'
+    let plannerMode = 'needle'; // 'needle' | 'needle-llm' | 'llm' | 'builtin'
 
     function detectSide(text) {
       const hasL = /左|left/i.test(text);
@@ -1624,8 +1628,8 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         return {
           operation: 'release',
           base: { state: 'idle', intensity: 0.5, rest: false },
-          intents: [{ part: 'arm', side: 'both', action: 'lower', height: 'low', strength: 0.0, speed: 1.0, hold: 0.0, delay: 0.0 }],
-          reply: '好的，已经平滑放下手臂并回到待机姿态。',
+          intents: [],
+          reply: '好的，已经回到待机姿态。',
           expression: 'neutral',
           gesture: 'release',
           engagement: 0.65
@@ -1795,16 +1799,20 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       const start = performance.now();
       const notice = document.getElementById('llm-notice');
 
-      if (plannerMode === 'llm') {
+      if (plannerMode === 'needle' || plannerMode === 'needle-llm' || plannerMode === 'llm') {
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 20000);
+          const planner = plannerMode === 'llm' ? 'llm' : 'needle';
+          const connectLlm = plannerMode !== 'needle';
           const resp = await fetch('http://127.0.0.1:8769/api/message', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               text: message,
               interrupt: false,
+              planner,
+              connectLlm,
               current_state: engine.baseState,
               active_intents: engine.tracks.map((t) => ({ part: t.part, side: t.side, action: t.action }))
             }),
@@ -1813,15 +1821,18 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
           clearTimeout(timer);
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           const data = await resp.json();
+          if (data.ok === false) throw new Error(data.error || 'gateway rejected');
           const latency = performance.now() - start;
           notice.className = 'notice-bar show ok';
-          notice.textContent = `已连接本地 LLM (:8769)，响应耗时 ${latency.toFixed(1)} ms`;
+          const source = data.slot0Source || planner;
+          const escalated = data.escalated ? '，已升级本地模型' : '';
+          notice.textContent = `已连接 ${source} (:8769)${escalated}，响应耗时 ${latency.toFixed(1)} ms`;
           return { plan: data, latency };
         } catch (err) {
           const fallback = parseBuiltInIntent(message);
           const latency = performance.now() - start;
           notice.className = 'notice-bar show';
-          notice.textContent = `本地 :8769 不可达 (${err.name === 'AbortError' ? '超时' : '离线/跨域限制'})，已平滑回退至内置解析器。`;
+          notice.textContent = `本地 :8769 不可达 (${err.name === 'AbortError' ? '超时' : (err.message || '离线/跨域限制')})，已平滑回退至内置解析器。`;
           return { plan: fallback, latency };
         }
       }
@@ -1842,9 +1853,10 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         '举手': 'head_level',
         '举高': 'head_level',
       };
+      const mapped = actionMap[it.action] || it.action;
       return {
         ...it,
-        action: actionMap[it.action] || it.action,
+        action: mapped === 'head_level' && it.height === 'mid' ? 'forward' : mapped,
         strength: it.strength ?? it.amplitude ?? 0.9,
         hold: it.hold && it.hold > 0 ? it.hold : 2.6,
       };
@@ -1861,7 +1873,10 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       if (plan.expression) {
         engine.expression = plan.expression;
       }
-      if (plan.operation === 'release' && (!plan.intents || plan.intents.length === 0)) {
+      const shouldReleaseTracks = plan.operation === 'release'
+        || plan.base?.rest === true
+        || plan.base?.state === 'rest';
+      if (shouldReleaseTracks) {
         releaseAllTracks();
       }
       if (Array.isArray(plan.intents)) {
@@ -2089,8 +2104,25 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
     }
 
-    async function handleCommand(text) {
+    function isLocalDemoMotion(text) {
+      const value = String(text || '');
+      return /抬.*腿|抬脚|点头|摇头|前平举|侧平举|活动一下|动一动|休息一下|休息放松|然后放下|再放下/.test(value);
+    }
+
+    async function handleCommand(text, { local = false } = {}) {
       if (!text || !text.trim()) return;
+      if (local || (plannerMode !== 'builtin' && isLocalDemoMotion(text))) {
+        const start = performance.now();
+        const plan = parseBuiltInIntent(text);
+        const latency = performance.now() - start;
+        const notice = document.getElementById('llm-notice');
+        notice.className = 'notice-bar show';
+        notice.textContent = local
+          ? '快捷按钮走内置动作解析，保证腿、头、前平举和表情与按钮标签一致。'
+          : '这句是演示页本地动作，已改用内置解析器，避免 Needle 误判成举手或放下。';
+        applyPlan(plan, latency);
+        return;
+      }
       const { plan, latency } = await planIntent(text);
       applyPlan(plan, latency);
     }
@@ -2110,25 +2142,41 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       const cmd = btn.getAttribute('data-cmd');
       document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      handleCommand(cmd);
+      handleCommand(cmd, { local: true });
     });
 
-    document.getElementById('mode-builtin').addEventListener('click', () => {
-      plannerMode = 'builtin';
-      document.getElementById('mode-builtin').classList.add('active');
-      document.getElementById('mode-llm').classList.remove('active');
-      document.getElementById('llm-notice').className = 'notice-bar';
-      showToast('已切换至内置即时解析器');
+    function setPlannerMode(mode, toast, noticeText) {
+      plannerMode = mode;
+      for (const id of ['mode-needle', 'mode-needle-llm', 'mode-llm', 'mode-builtin']) {
+        document.getElementById(id).classList.toggle('active', id === `mode-${mode}`);
+      }
+      const notice = document.getElementById('llm-notice');
+      if (noticeText) {
+        notice.className = 'notice-bar show';
+        notice.textContent = noticeText;
+      } else {
+        notice.className = 'notice-bar';
+      }
+      if (toast) showToast(toast);
+    }
+
+    document.getElementById('mode-needle').addEventListener('click', () => {
+      setPlannerMode('needle', '已切换至 Needle 默认通路', '默认 Needle：短动作指令走反射弧；复杂句需再连接本地模型。');
+    });
+
+    document.getElementById('mode-needle-llm').addEventListener('click', () => {
+      setPlannerMode('needle-llm', '已连接 Needle 与本地模型', 'Needle 先处理动作；空调用时升级本地 Qwen。');
     });
 
     document.getElementById('mode-llm').addEventListener('click', () => {
-      plannerMode = 'llm';
-      document.getElementById('mode-llm').classList.add('active');
-      document.getElementById('mode-builtin').classList.remove('active');
-      const notice = document.getElementById('llm-notice');
-      notice.className = 'notice-bar show';
-      notice.textContent = '已开启本地 Hook：发送指令时将请求 http://127.0.0.1:8769/api/message（不可达时自动回退）。';
+      setPlannerMode('llm', '已切换至仅本地 LLM', '已开启本地 LLM：发送指令时将请求 Slot 0 / Slot 1。');
     });
+
+    document.getElementById('mode-builtin').addEventListener('click', () => {
+      setPlannerMode('builtin', '已切换至内置即时解析器');
+    });
+
+    setPlannerMode('needle', null, '默认 Needle：请先启动 node src/start_gateway.mjs。');
 
     document.getElementById('btn-copy-json').addEventListener('click', async () => {
       try {
