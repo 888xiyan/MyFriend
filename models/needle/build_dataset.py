@@ -84,6 +84,7 @@ REFUSE_SPANS = (
     "消失", "魔术", "跟头", "太空步", "抽屉", "悬停", "跳过", "小狗", "小猫", "碎大石",
     "心情", "数到", "先停", "两步", "顺便", "要不要",
     "她说", "他说", "要是", "空翻",
+    "唱一句", "唱两句", "唱一段", "一小段", "哼两句", "哼一段", "侧手翻",
 )
 
 
@@ -506,6 +507,56 @@ def build_r4() -> list[dict]:
     return rows
 
 
+def build_r4b() -> list[dict]:
+    from r4b_data import R4B_RAISE, R4B_RAISE_MID, R4B_REFUSE, R4B_WAVE
+
+    rows = build_r4()
+    before = len(rows)
+    seen = {item["query"] for item in rows}
+    for query, side, height in R4B_RAISE_MID + R4B_RAISE:
+        add_unique(rows, row(query, raise_arm(side, height), reason_raise(query, side, height)), seen)
+    for query, side in R4B_WAVE:
+        add_unique(rows, row(query, wave(side), reason_wave(query, side)), seen)
+    for query in R4B_REFUSE:
+        add_unique(rows, row(query, [], reason_refuse(query)), seen)
+    added = len(rows) - before
+    if not 60 <= added <= 180:
+        raise SystemExit(f"R4b added {added} rows, outside 60-180")
+    if not 1080 <= len(rows) <= 1200:
+        raise SystemExit(f"R4b size {len(rows)} is outside 1080-1200")
+    refuse_ratio = sum(1 for item in rows if not item["answers"]) / len(rows)
+    if not 0.20 <= refuse_ratio <= 0.25:
+        raise SystemExit(f"R4b refuse ratio {refuse_ratio:.1%} is outside 20-25%")
+    return rows
+
+
+def build_r4c() -> list[dict]:
+    from r4c_data import R4C_REFUSE, R4C_WAVE_BOTH, R4C_WAVE_LEFT
+
+    rows = build_r4b()
+    before = len(rows)
+    seen = {item["query"] for item in rows}
+    for query, side in R4C_WAVE_BOTH + R4C_WAVE_LEFT:
+        add_unique(rows, row(query, wave(side), reason_wave(query, side)), seen)
+    for query in R4C_REFUSE:
+        add_unique(rows, row(query, [], reason_refuse(query)), seen)
+    added = len(rows) - before
+    if not 40 <= added <= 90:
+        raise SystemExit(f"R4c added {added} rows, outside 40-90")
+    if not 1200 <= len(rows) <= 1320:
+        raise SystemExit(f"R4c size {len(rows)} is outside 1200-1320")
+    refuse_ratio = sum(1 for item in rows if not item["answers"]) / len(rows)
+    if not 0.20 <= refuse_ratio <= 0.25:
+        raise SystemExit(f"R4c refuse ratio {refuse_ratio:.1%} is outside 20-25%")
+    wave_sides = {"left": 0, "right": 0, "both": 0}
+    for item in rows:
+        if item["answers"] and item["answers"][0]["name"] == "wave":
+            wave_sides[item["answers"][0]["arguments"]["side"]] += 1
+    if wave_sides["right"] > wave_sides["both"] or wave_sides["right"] > wave_sides["left"] + 8:
+        raise SystemExit(f"R4c wave sides still skewed: {wave_sides}")
+    return rows
+
+
 def check_token_budget(rows: list[dict], cap: int = 1024) -> None:
     try:
         from needle.model.finetune import render_example
@@ -556,7 +607,7 @@ def summarize(rows: list[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--round", choices=["r1", "r2", "r3", "r4"], required=True)
+    parser.add_argument("--round", choices=["r1", "r2", "r3", "r4", "r4b", "r4c"], required=True)
     parser.add_argument("--out", default=str(ROOT / "train.jsonl"))
     args = parser.parse_args()
     if args.round == "r1":
@@ -565,8 +616,12 @@ def main() -> None:
         rows = build_r2()
     elif args.round == "r3":
         rows = build_r3()
-    else:
+    elif args.round == "r4":
         rows = build_r4()
+    elif args.round == "r4b":
+        rows = build_r4b()
+    else:
+        rows = build_r4c()
     summarize(rows)
     check_reasoning(rows)
     check_token_budget(rows)

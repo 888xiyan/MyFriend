@@ -2,7 +2,7 @@
 
 本文给出 MyFriend 反射弧（Needle 3）的本地多轮训练方案。目标是把短中文口语稳定翻译成严格工具调用 JSON；否定、指代、多步、闲聊和越界请求返回空调用，交给大脑处理。
 
-> 当前基线：R3 仍是可用基线，产物在 `/var/tmp/needle-runs/r3/`。冻结集整句意图 115/120（95.8%），可执行整句 117/120（97.5%），举手 36/36，拒识可执行误触发 1/32。R4 已从官方底座训完，16 轮产物把 `别举手，保持现在这样` 修成空调用，但拒识可执行误触发升到 3/32，拒识意图召回 27/32。R4 未过关。下一步做 R4b，不进入 R5，不接网关。
+> 当前基线：R6 默认 20 层已验收通过，产物在 `/var/tmp/needle-runs/r6/myfriend_20l.cact`，来自 R4c 第 9 轮。冻结集可执行 120/120，拒识可执行误触发 0/32，训练原句意图 98.7%，P95 81.2 ms。R5 因冻结集没有失败簇而未重训。8 层对照档已导出，但当前引擎跑不完中文评测。网关默认权重已切到 R6 20 层；R3 仅作回退。
 
 ---
 
@@ -66,11 +66,12 @@ flowchart LR
     R2b --> R3["R3 高度落地"]
     R3 --> R4["R4 拒识与扣留"]
     R4 --> R4b["R4b 最佳点与拒识泛化"]
-    R4b --> R5["R5 难例回灌"]
+    R4b --> R4c["R4c 闲聊拒识与双手挥手"]
+    R4c --> R5["R5 难例回灌"]
     R5 --> R6["R6 导出验收"]
 ```
 
-未过当轮门禁，不进入下一轮。R0、R1、R2、R2b、R3 已完成。R4 已训练，未过关。
+未过当轮门禁，不进入下一轮。R0、R1、R2、R2b、R3 已完成。R4、R4b 已训练，未过关。R4c 已训练，门禁通过。R5 因冻结集无失败簇而未重训。R6 默认 20 层验收通过。网关默认权重已切到 R6 20 层。
 
 ### R0：冻结评测，先不训练
 
@@ -242,12 +243,24 @@ R4 未过关，继续留在 R4，不进入 R5。本轮先补训练器，再补�
 - `别举手，保持现在这样` 保持空调用
 - `别举着了，放松站好` 保持 `release_pose`
 
+R4b 已训完，未过关。训练器已同时保存最佳 val 与最后一轮。`train_r4b.jsonl` 1163 条，拒识 290 条（24.9%）。验证损失在第 7 轮最低（0.0613），第 16 轮回升到 0.0788。冻结集更好的是第 16 轮：整句意图 118/120，可执行整句 118/120，动作集可执行 87/88，拒识意图 31/32。拒识可执行误触发 1/32，未过关。误触发句是 `陪我随便聊两句`，发出 `release_pose`。第 7 轮冻结集更差，拒识可执行误触发 4/32。
+
+R4 的失败簇在第 16 轮都修好了：唱一句、转体、倒立、指代开灯、多步放下关灯，以及两句左手 `mid` 和右手挥手。`别举手，保持现在这样` 保持空调用，`别举着了，放松站好` 保持 `release_pose`。新错句还有 `左右手同时招招手`，把 `side` 填成 `right`。放下后过滤能拦住这句闲聊误触发，但只作对照，不计入过关。
+
+### R4c：补闲聊拒识，并拉回双手挥手
+
+R4b 未过关，继续留在 R4。保留 `train_r4b.jsonl` 的 1163 条，新增 `聊两句` 近义拒识，以及双手 / 左手挥手对照，不抄冻结原句。拒识仍保持 20–25%。从官方底座重训 16 轮，保存最佳 val 与最后一轮。过关线与 R4b 相同。
+
+R4c 已训完，门禁通过。`train_r4c.jsonl` 1233 条，拒识 308 条（25.0%）。验证损失在第 9 轮最低（0.0240）。第 9 轮冻结集整句意图 120/120，可执行整句 120/120，动作集 88/88，拒识可执行误触发 0/32，拒识意图 32/32。第 16 轮动作集仍是 88/88，但 `飞到天花板上站着` 发出 `release_pose`，拒识可执行误触发 1/32。过关按第 9 轮计。
+
 ### R5：难例回灌，最多两轮
 
 只根据冻结集和少量现场说法的失败簇补数据，每簇 30–50 条新说法，不改旧标签。然后再次从底座重训。
 
 - 过关线：冻结集可执行整句 ≥ 90%，拒识可执行误触发仍为 0。
 - 两轮回灌后仍不过关，就收窄反射弧范围，把不稳句式升级给 Qwen，停止加训。
+
+R5 未重训。R4c 第 9 轮冻结集已是 120/120，拒识可执行误触发 0/32，没有可回灌的失败簇。
 
 ### R6：导出与引擎验收
 
@@ -266,6 +279,8 @@ R4 未过关，继续留在 R4，不进入 R5。本轮先补训练器，再补�
 - 记录单句 P95 延迟，作为网关接入门槛
 
 R6 通过之前，不把 Needle 接到 MyFriend 网关。
+
+R6 已验收。20 层冻结集可执行 120/120，拒识可执行误触发 0/32，训练原句意图 1217/1233 = 98.7%，P95 81.2 ms。8 层对照档导出成功，但引擎在冻结集首句即失败，不能作为可用深度。网关默认权重已切到 `/var/tmp/needle-runs/r6/myfriend_20l.cact`。
 
 ---
 
@@ -288,12 +303,12 @@ R3 起每轮都从底座重训。R4b 起训练器需同时写出最佳 val 与�
 
 ```bash
 HF_HUB_OFFLINE=1 NEEDLE_TELEMETRY=0 XLA_PYTHON_CLIENT_PREALLOCATE=false \
-/var/tmp/needle3-train/bin/needle finetune models/needle/train_r4b.jsonl \
+/var/tmp/needle3-train/bin/needle finetune models/needle/train_r4c.jsonl \
   --checkpoint /home/yhy/Projects/Needle-3/weights/checkpoints/needle3.safetensors \
   --epochs 16 --batch-size 8 --lr 3e-4 --lora-rank 16 --lora-alpha 32 \
   --max-len 1024 --val-split 0.1 --seed 13 \
-  --checkpoint-dir /var/tmp/needle-runs/r4b \
-  --out /var/tmp/needle-runs/r4b/myfriend_lora.safetensors
+  --checkpoint-dir /var/tmp/needle-runs/r4c \
+  --out /var/tmp/needle-runs/r4c/myfriend_lora.safetensors
 ```
 
 导出：
@@ -301,8 +316,8 @@ HF_HUB_OFFLINE=1 NEEDLE_TELEMETRY=0 XLA_PYTHON_CLIENT_PREALLOCATE=false \
 ```bash
 HF_HUB_OFFLINE=1 NEEDLE_TELEMETRY=0 \
 /var/tmp/needle3-train/bin/python models/needle/export_cact.py \
-  --lora /var/tmp/needle-runs/r4b/myfriend_lora.safetensors \
-  --out /var/tmp/needle-runs/r4b/myfriend.cact
+  --lora /var/tmp/needle-runs/r4c/best_lora.safetensors \
+  --out /var/tmp/needle-runs/r4c/myfriend_best.cact
 ```
 
 导出产物 `*.cact` 与 `*.safetensors` 留在本地，不入库。可复现材料保留：
@@ -312,10 +327,14 @@ HF_HUB_OFFLINE=1 NEEDLE_TELEMETRY=0 \
 - `models/needle/r2_data.py`
 - `models/needle/r3_data.py`
 - `models/needle/r4_data.py`
+- `models/needle/r4b_data.py`
+- `models/needle/r4c_data.py`
 - `models/needle/train.jsonl`
 - `models/needle/train_r2.jsonl`
 - `models/needle/train_r3.jsonl`
 - `models/needle/train_r4.jsonl`
+- `models/needle/train_r4b.jsonl`
+- `models/needle/train_r4c.jsonl`
 - `models/needle/eval_queries.json`
 
 ---
