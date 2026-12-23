@@ -79,6 +79,44 @@ describe('needle gateway routing', () => {
     assert.equal(resp.slot1Called, true);
   });
 
+  it('preempts a held arm command when interrupt is set', async () => {
+    const engine = createAvatarEngine({
+      enableRuleFallback: true,
+      needleClient: mockNeedle(async (query) => ({
+        calls: query.includes('挥')
+          ? [{ name: 'wave', arguments: { side: 'left' } }]
+          : [{ name: 'raise_arm', arguments: { side: 'left', height: 'high' } }],
+        held: [],
+        ms: 8.1,
+      })),
+    });
+    const first = await engine.gateway.handleMessage('举起左手', {
+      planner: 'needle',
+      connectLlm: false,
+    });
+    const blocked = await engine.gateway.handleMessage('左手挥一挥', {
+      planner: 'needle',
+      connectLlm: false,
+      interrupt: false,
+    });
+    const preempted = await engine.gateway.handleMessage('左手挥一挥', {
+      planner: 'needle',
+      connectLlm: false,
+      interrupt: true,
+    });
+    assert.deepEqual(first.actions, ['left-向上举过头部']);
+    assert.deepEqual(blocked.actions, []);
+    assert.equal(blocked.receipts[0].status, 'busy');
+    assert.deepEqual(preempted.actions, ['left-挥手']);
+    assert.equal(preempted.receipts[0].status, 'accepted');
+    engine.gateway.releaseNow();
+    const afterRelease = await engine.gateway.handleMessage('举起左手', {
+      planner: 'needle',
+      connectLlm: false,
+    });
+    assert.deepEqual(afterRelease.actions, ['left-向上举过头部']);
+  });
+
   it('turns the living-room lamp through NeuralHub', async () => {
     const engine = createAvatarEngine({
       enableRuleFallback: true,

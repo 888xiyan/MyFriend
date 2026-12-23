@@ -109,10 +109,11 @@ export class AvatarGateway {
 
     if (!compiled.hit) {
       if (connectLlm) {
-        const llmResult = await this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+        const llmResult = await this.#handleLlmMessage(text, { interrupt, epoch: myEpoch });
         return { ...llmResult, ...needleMeta, escalated: true, planner: 'llm' };
       }
-      this.#pushHistory('user', text);
+      const reply = '这句需要本地模型处理。当前未连接本地模型。';
+      this.#pushTurn(text, reply);
       return {
         ok: true,
         operation: 'chat',
@@ -122,7 +123,7 @@ export class AvatarGateway {
         expression: this.motionController.currentExpression,
         gesture: 'none',
         engagement: 'short',
-        reply: '这句需要本地模型处理。当前未连接本地模型。',
+        reply,
         slot0Source: 'needle',
         slot1Called: false,
         queuedActions: 0,
@@ -131,10 +132,10 @@ export class AvatarGateway {
       };
     }
 
-    return this.#executeNeedlePlan(text, compiled, needleMeta);
+    return this.#executeNeedlePlan(text, compiled, needleMeta, { interrupt });
   }
 
-  async #executeNeedlePlan(text, compiled, needleMeta) {
+  async #executeNeedlePlan(text, compiled, needleMeta, { interrupt = false } = {}) {
     const intentCheck = sanitizeIntentPayload({
       operation: compiled.operation,
       base: compiled.base,
@@ -173,7 +174,7 @@ export class AvatarGateway {
         this.motionController.isSpeaking = false;
         this.motionController.setExpression('neutral');
       }
-      this.#pushHistory('user', text);
+      this.#pushTurn(text, compiled.reply);
       return {
         ok: true,
         operation,
@@ -201,7 +202,7 @@ export class AvatarGateway {
       if (this.neuralHub) {
         const env = createCommandEnvelope({
           epoch: this.neuralHub.epoch,
-          priority: 'normal',
+          priority: interrupt ? 'user_interrupt' : 'normal',
           source: 'reflex',
           target_body: 'vrm_main',
           resources: resolveVRMResources(act.side),
@@ -240,7 +241,9 @@ export class AvatarGateway {
       };
     }
 
-    this.#pushHistory('user', text);
+    const blocked = Boolean(this.neuralHub && intents.length && acceptedActions.length === 0);
+    const reply = blocked ? '当前动作还在执行，这句没有执行成功。' : compiled.reply;
+    this.#pushTurn(text, reply);
     return {
       ok: true,
       operation: 'command',
@@ -250,7 +253,7 @@ export class AvatarGateway {
       expression: this.motionController.currentExpression,
       gesture: 'none',
       engagement: 'short',
-      reply: compiled.reply,
+      reply,
       slot0Source: 'needle',
       slot1Called: false,
       actions: acceptedActions,
@@ -258,6 +261,31 @@ export class AvatarGateway {
       escalated: false,
       ...needleMeta,
     };
+  }
+
+  releaseNow() {
+    this.queue.interrupt();
+    let receipts = [];
+    if (this.neuralHub) {
+      const env = createCommandEnvelope({
+        epoch: this.neuralHub.epoch,
+        priority: 'user_interrupt',
+        source: 'reflex',
+        target_body: 'vrm_main',
+        resources: ['body.whole'],
+        operation: 'release',
+        ttl_ms: 500,
+        idempotent: true,
+        payload: { action: 'release' },
+      });
+      const dispatched = this.neuralHub.dispatch(env);
+      receipts = [dispatched.receipt, ...dispatched.preemptedReceipts];
+    } else {
+      this.motionController.releaseAction();
+    }
+    this.motionController.isSpeaking = false;
+    this.motionController.setExpression('neutral');
+    return receipts;
   }
 
   /** Slot 0 必经，指令模式绝不调 Slot 1 */
@@ -449,6 +477,11 @@ export class AvatarGateway {
     if (this.history.length > 16) this.history = this.history.slice(-16);
   }
 
+  #pushTurn(user, assistant) {
+    this.#pushHistory('user', user);
+    if (assistant) this.#pushHistory('assistant', assistant);
+  }
+
   #pushSlot0History(text, intent) {
     this.slot0History.push({ role: 'user', content: text });
     this.slot0History.push({
@@ -555,11 +588,9 @@ export class AvatarGateway {
           return;
         }
         if (req.method === 'POST' && req.url === '/api/release') {
-          this.queue.interrupt();
-          this.motionController.releaseAction();
-          this.motionController.setExpression('neutral');
+          const receipts = this.releaseNow();
           res.writeHead(200);
-          res.end(JSON.stringify({ ok: true }));
+          res.end(JSON.stringify({ ok: true, receipts }));
           return;
         }
         if (req.method === 'POST' && req.url === '/api/message') {

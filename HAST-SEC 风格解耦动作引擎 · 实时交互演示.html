@@ -699,7 +699,7 @@
           <div class="code-box">// Request Body
 {
   "text": "举起右手挥手",
-  "interrupt": false,
+  "interrupt": true,
   "planner": "needle",
   "connectLlm": false,
   "current_state": "idle",
@@ -1810,7 +1810,7 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               text: message,
-              interrupt: false,
+              interrupt: true,
               planner,
               connectLlm,
               current_state: engine.baseState,
