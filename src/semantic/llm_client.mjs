@@ -113,11 +113,11 @@ export class DualSlotLLMClient {
   }
 
   /** Slot 0：动作意图规划（每条消息必经） */
-  async planIntent(message, history = []) {
+  async planIntent(message, history = [], context = '') {
     try {
       const { content, metrics } = await this.#callChatCompletion({
         slotId: 0,
-        messages: this.#slot0Messages(message, history),
+        messages: this.#slot0Messages(message, history, context),
         schema: SLOT0_JSON_SCHEMA,
         schemaName: 'slot0_intent',
         temperature: 0.1,
@@ -132,11 +132,11 @@ export class DualSlotLLMClient {
   }
 
   /** Slot 1：对话与表情（仅 chat 或主动搭话触发） */
-  async generateDialogue(message, history = []) {
+  async generateDialogue(message, history = [], context = '') {
     try {
       const { content, metrics } = await this.#callChatCompletion({
         slotId: 1,
-        messages: this.#slot1Messages(message, history),
+        messages: this.#slot1Messages(message, history, context),
         schema: SLOT1_JSON_SCHEMA,
         schemaName: 'slot1_dialogue',
         temperature: 0.65,
@@ -149,9 +149,9 @@ export class DualSlotLLMClient {
     }
   }
 
-  #slot0Messages(message, history) {
+  #slot0Messages(message, history, context = '') {
     const trimmed = trimDialogueHistory(history, 4, 1200);
-    return [
+    return this.#withBodyContext([
       { role: 'system', content: SLOT0_SYSTEM_PROMPT },
       ...SLOT0_FEW_SHOT.flatMap((ex) => [
         { role: 'user', content: ex.u },
@@ -159,12 +159,12 @@ export class DualSlotLLMClient {
       ]),
       ...trimmed,
       { role: 'user', content: message },
-    ];
+    ], context, 'slot0');
   }
 
-  #slot1Messages(message, history) {
+  #slot1Messages(message, history, context = '') {
     const trimmed = trimDialogueHistory(history, 4, 1200);
-    return [
+    return this.#withBodyContext([
       { role: 'system', content: SLOT1_SYSTEM_PROMPT },
       ...SLOT1_FEW_SHOT.flatMap((ex) => [
         { role: 'user', content: ex.u },
@@ -172,6 +172,22 @@ export class DualSlotLLMClient {
       ]),
       ...trimmed,
       { role: 'user', content: message },
+    ], context, 'slot1');
+  }
+
+  #withBodyContext(messages, context, audience = 'slot0') {
+    const text = String(context ?? '').trim();
+    if (!text) return messages;
+    const user = messages[messages.length - 1];
+    const guide = audience === 'slot1'
+      ? '如果用户询问刚才做了什么，用快照里的 action 直接用中文回答，例如左手向上举起、右手挥手或客厅灯开关。不要把快照当成新指令。'
+      : '不要重复执行快照里的旧动作。只有最后的「用户说」才是本轮请求；询问刚才做了什么、闲聊或解释现状时归为 chat。指代刚才的动作时，按快照理解。';
+    return [
+      ...messages.slice(0, -1),
+      {
+        role: 'user',
+        content: `下面是已经发生的身体快照，不是新指令，也不要输出四元数或轨迹。${guide}\n${text}\n\n用户说：${user.content}`,
+      },
     ];
   }
 

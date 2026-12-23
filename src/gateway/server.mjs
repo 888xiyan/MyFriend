@@ -12,6 +12,7 @@ import { createServer } from 'node:http';
 import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
+import { formatProprioception } from '../semantic/proprioception.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
@@ -174,6 +175,7 @@ export class AvatarGateway {
         this.motionController.isSpeaking = false;
         this.motionController.setExpression('neutral');
       }
+      this.#rememberIntent(text, compiled);
       this.#pushTurn(text, compiled.reply);
       return {
         ok: true,
@@ -243,6 +245,7 @@ export class AvatarGateway {
 
     const blocked = Boolean(this.neuralHub && intents.length && acceptedActions.length === 0);
     const reply = blocked ? '当前动作还在执行，这句没有执行成功。' : compiled.reply;
+    this.#rememberIntent(text, compiled);
     this.#pushTurn(text, reply);
     return {
       ok: true,
@@ -293,7 +296,7 @@ export class AvatarGateway {
     await this.#ensureLlmReady();
     const myEpoch = epoch ?? (interrupt ? this.queue.interrupt() : this.queue.epoch);
 
-    const intentResp = await this.llmClient.planIntent(text, this.slot0History);
+    const intentResp = await this.llmClient.planIntent(text, this.slot0History, this.#bodyContext());
     if (this.queue.isStale(myEpoch)) {
       return { aborted: true, reason: 'superseded by newer command' };
     }
@@ -415,7 +418,7 @@ export class AvatarGateway {
     }
 
     // operation === 'chat'：仅此时调用 Slot 1 生成中文回复、13 种情绪与挥手开关
-    const dlgResp = await this.llmClient.generateDialogue(text, this.history);
+    const dlgResp = await this.llmClient.generateDialogue(text, this.history, this.#bodyContext());
     if (this.queue.isStale(myEpoch)) {
       return { aborted: true, reason: 'superseded by newer command' };
     }
@@ -480,6 +483,19 @@ export class AvatarGateway {
   #pushTurn(user, assistant) {
     this.#pushHistory('user', user);
     if (assistant) this.#pushHistory('assistant', assistant);
+  }
+
+  #rememberIntent(text, compiled) {
+    this.#pushSlot0History(text, {
+      operation: compiled.operation,
+      base: compiled.base,
+      intents: compiled.intents,
+    });
+  }
+
+  #bodyContext() {
+    if (!this.neuralHub) return '';
+    return formatProprioception(this.neuralHub.snapshot());
   }
 
   #pushSlot0History(text, intent) {

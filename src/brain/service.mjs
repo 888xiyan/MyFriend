@@ -11,6 +11,7 @@
  */
 
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from '../gateway/firewall.mjs';
+import { formatProprioception } from '../semantic/proprioception.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 
@@ -43,7 +44,8 @@ export class BrainService {
 
   /** 处理一条用户消息，经 Slot 0 规划后只通过信封与边缘端交互 */
   async processMessage(text, { interrupt = false } = {}) {
-    const intentResp = await this.llmClient.planIntent(text, this.slot0History);
+    const bodyContext = this.#bodyContext();
+    const intentResp = await this.llmClient.planIntent(text, this.slot0History, bodyContext);
     const intentCheck = sanitizeIntentPayload(intentResp.result);
     if (!intentCheck.ok) {
       return { ok: false, error: intentCheck.reason };
@@ -139,7 +141,7 @@ export class BrainService {
     }
 
     // chat 模式：仅此时调用 Slot 1
-    const dlgResp = await this.llmClient.generateDialogue(text, this.history);
+    const dlgResp = await this.llmClient.generateDialogue(text, this.history, bodyContext);
     const dlg = sanitizeDialoguePayload(dlgResp.result).value;
     const chatIntents = [];
     const receipts = [];
@@ -204,6 +206,15 @@ export class BrainService {
     });
     if (!resp.ok) throw new Error(`Edge HTTP ${resp.status}`);
     return resp.json();
+  }
+
+  #bodyContext() {
+    if (!this.getEdgeSnapshot) return '';
+    try {
+      return formatProprioception(this.getEdgeSnapshot());
+    } catch {
+      return '';
+    }
   }
 
   #pushHistory(role, content) {
