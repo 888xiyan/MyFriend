@@ -17,6 +17,7 @@ export function defaultNeedlePython() {
 export function defaultNeedleWeights() {
   if (process.env.NEEDLE_WEIGHTS) return process.env.NEEDLE_WEIGHTS;
   const candidates = [
+    '/var/tmp/needle-runs/r6/myfriend_20l.cact',
     '/var/tmp/needle-runs/r3/myfriend.cact',
     resolve(ROOT, 'models/needle/myfriend.cact'),
   ];

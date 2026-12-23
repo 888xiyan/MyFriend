@@ -200,7 +200,7 @@ node src/test_smoke.mjs
 node src/test_edge_separation.mjs
 ```
 
-启动兼容演示页的网关（默认加载训练后的 Needle，监听 `127.0.0.1:8769`）：
+启动兼容演示页的网关（默认加载 Needle R6 20 层权重 `/var/tmp/needle-runs/r6/myfriend_20l.cact`，监听 `127.0.0.1:8769`）：
 
 ```bash
 node src/start_gateway.mjs
