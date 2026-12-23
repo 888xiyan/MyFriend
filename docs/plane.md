@@ -2,7 +2,7 @@
 
 本文档规划 MyFriend 从“可运行的六层架构原型”推进到“真本地 Qwen 0.8B + 真动作资产/权重 + 双脚 FK 约束 + 实机演示”的四个阶段。
 
-> 当前进度基线：阶段 1、阶段 2 与阶段 3 已完成。本地 `llama-server --parallel 2` 已加载 `Qwen3.5-0.8B` Q8_0，Slot 0 / Slot 1 真模型联调通过。5 个决策模型已由 `node src/train_phase2.mjs` 在真实 `assets/motion/` 轨迹上复现训练并导出到 `models/decision/`。运行时默认加载 `codes.bin` / `idle.bin` / `trajectories/*.bin`，`/api/health` 与 `/api/state` 暴露 `assetMode` 与 `weightsMode`；双脚支撑检测基于 53 骨 FK。阶段 4 实机演示仍待进行。
+> 当前进度基线：阶段 1、阶段 2 与阶段 3 已完成。本地 `llama-server --parallel 2` 已加载 `Qwen3.5-0.8B` Q8_0，Slot 0 / Slot 1 真模型联调通过。5 个决策模型已由 `node src/train_phase2.mjs` 在真实 `assets/motion/` 轨迹上复现训练并导出到 `models/decision/`。运行时默认加载 `codes.bin` / `idle.bin` / `trajectories/*.bin`，`/api/health` 与 `/api/state` 暴露 `assetMode` 与 `weightsMode`；双脚支撑检测基于 53 骨 FK。阶段 4 已完成网关切到 Needle R6、演示页联调和 12 分钟长稳；仓库内没有真实 `.vrm` 文件，演示页使用内置程序化人偶。
 
 ---
 
@@ -183,3 +183,10 @@ flowchart LR
 ### 验收标准
 - 实机连续演示无崩溃、无明显滑步/抖动/穿帮，`fallbackCount` 保持接近 0。
 - 对外演示环境可按 README 步骤在 5 分钟内复现启动。
+
+### 阶段 4 落地记录
+- 启动：`llama-server` 在 `127.0.0.1:8081` 加载 `Qwen3.5-0.8B-Q8_0`；网关默认 Needle 权重为 `/var/tmp/needle-runs/r6/myfriend_20l.cact`。
+- 演示页：默认 Needle 通路完成「举起左手」「挥右手」「放下休息」；连续指令可抢占；「Needle + 本地模型」下闲聊升级 Slot 1，越界句在未连接本地模型时不执行动作。
+- 冻结集经 live 网关回放：120/120，拒识误触发 0，P95 83.6 ms。
+- 长稳：12 分钟、1513 次混合请求、错误 0；`fallbackCount` 全程 0；请求 P50 53.7 ms、P95 282.7 ms（含闲聊升级）；GPU 显存稳定在约 1200 MiB。
+- 仓库内未找到真实 `.vrm`，演示使用内置程序化人偶。未录制演示视频。
