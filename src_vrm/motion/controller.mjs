@@ -99,6 +99,30 @@ export class MotionController {
     this.activeLocal = null;
   }
 
+  /**
+   * 从剧场上报的 actor_state.pose 初始化平滑器与上一帧基准，避免新回合起手跳变。
+   * 支持 { root_pos, rotations } 或 { rootPos, rotations }。
+   */
+  seedFromExternalPose(extPose) {
+    if (!extPose || !Array.isArray(extPose.rotations) || extPose.rotations.length !== BONE_NAMES_53.length) {
+      return false;
+    }
+    const rootRaw = extPose.rootPos ?? extPose.root_pos;
+    const rootPos = Array.isArray(rootRaw) && rootRaw.length === 3
+      ? [Number(rootRaw[0]) || 0, Number(rootRaw[1]) || 0.92, Number(rootRaw[2]) || 0]
+      : (this.lastFeasiblePose ? [...this.lastFeasiblePose.rootPos] : [0, 0.92, 0]);
+    const rotations = extPose.rotations.map((q) => {
+      if (!Array.isArray(q) || q.length !== 4) return [0, 0, 0, 1];
+      const norm = Math.hypot(q[0], q[1], q[2], q[3]);
+      if (!Number.isFinite(norm) || norm < 1e-6) return [0, 0, 0, 1];
+      return [q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm];
+    });
+    const pose = { rootPos, rotations };
+    this.lastFeasiblePose = pose;
+    this.smoother.reset(pose);
+    return true;
+  }
+
   /** 提取 21 个主干关节的 126 维特征（63 维旋转矢量 + 63 维角速度） */
   #extractCore126Features() {
     const feats = new Float32Array(126);
