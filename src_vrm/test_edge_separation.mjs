@@ -15,8 +15,8 @@ import { DualSlotLLMClient } from './semantic/llm_client.mjs';
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  // 1. 静态依赖隔离校验：src/edge 不得依赖 semantic / brain / gateway
-  for (const file of ['src/edge/runtime.mjs', 'src/edge/server.mjs']) {
+  // 1. 静态依赖隔离校验：src_vrm/edge 不得依赖 semantic / brain / gateway
+  for (const file of ['src_vrm/edge/runtime.mjs', 'src_vrm/edge/server.mjs']) {
     const code = readFileSync(resolve(file), 'utf8');
     assert.ok(!/from\s+['"].*(semantic|brain|gateway)/.test(code), `${file} 必须保持零 LLM/Brain/Gateway 依赖`);
   }

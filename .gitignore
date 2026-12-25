@@ -11,8 +11,8 @@ runtime/
 *.gguf.part
 *.cact
 *.safetensors
-docs/phase1-metrics.json
-docs/phase2-metrics.json
+models/docs/phase1-metrics.json
+models/docs/phase2-metrics.json
 
 # Python / local train leftovers
 __pycache__/

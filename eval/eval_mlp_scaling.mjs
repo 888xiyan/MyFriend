@@ -21,14 +21,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BASE_CODE_COUNT } from '../src/assets/schema.mjs';
+import { BASE_CODE_COUNT } from '../src_vrm/assets/schema.mjs';
 import {
   classificationMetrics,
   createDeterministicMLP,
   forwardOneLayerMLP,
   mulberry32,
   trainClassifierMLP,
-} from '../src/decision/math_net.mjs';
+} from '../src_vrm/decision/math_net.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -262,7 +262,7 @@ function main() {
     skillScaling,
   };
 
-  const outPath = resolve(ROOT, 'docs/eval-mlp-report.json');
+  const outPath = resolve(ROOT, 'models/docs/eval-mlp-report.json');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify({ ok: true, elapsedMs: report.elapsedMs, outPath }, null, 2));

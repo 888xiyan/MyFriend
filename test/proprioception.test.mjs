@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createAvatarEngine } from '../src/index.mjs';
-import { formatProprioception } from '../src/semantic/proprioception.mjs';
+import { createAvatarEngine } from '../src_vrm/index.mjs';
+import { formatProprioception } from '../src_vrm/semantic/proprioception.mjs';
 
 describe('proprioception', () => {
   it('keeps the snapshot free of joint streams', () => {

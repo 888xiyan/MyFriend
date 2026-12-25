@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cubicHermiteDecay, quinticEase, SeamResidualBlender } from '../src/motion/blending.mjs';
-import { BONE_NAMES_53 } from '../src/assets/schema.mjs';
-import { quatAngle, rotVecToQuat } from '../src/motion/quat.mjs';
+import { cubicHermiteDecay, quinticEase, SeamResidualBlender } from '../src_vrm/motion/blending.mjs';
+import { BONE_NAMES_53 } from '../src_vrm/assets/schema.mjs';
+import { quatAngle, rotVecToQuat } from '../src_vrm/motion/quat.mjs';
 
 describe('seam Hermite decay and quintic envelope', () => {
   it('hits Hermite boundary values and clamps outside [0, 1]', () => {

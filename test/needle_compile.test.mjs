@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compileNeedleCalls } from '../src/semantic/needle_compile.mjs';
-import { sanitizeIntentPayload } from '../src/gateway/firewall.mjs';
+import { compileNeedleCalls } from '../src_vrm/semantic/needle_compile.mjs';
+import { sanitizeIntentPayload } from '../src_vrm/gateway/firewall.mjs';
 
 describe('needle compile', () => {
   it('splits both-arm raise into left and right whitelist intents', () => {

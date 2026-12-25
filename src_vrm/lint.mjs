@@ -19,7 +19,7 @@ function collect(dir, out = []) {
   return out;
 }
 
-const files = [...collect(resolve(ROOT, 'src')), ...collect(resolve(ROOT, 'test'))];
+const files = [...collect(resolve(ROOT, 'src_vrm')), ...collect(resolve(ROOT, 'test'))];
 let failed = 0;
 for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });

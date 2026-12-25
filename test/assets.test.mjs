@@ -11,9 +11,9 @@ import {
   EXPECTED_SKELETON_HASH,
   IDLE_SEGMENT_COUNT,
   validateAssetMetadata,
-} from '../src/assets/schema.mjs';
-import { TrajectoryStore } from '../src/assets/trajectory_store.mjs';
-import { createAvatarEngine } from '../src/index.mjs';
+} from '../src_vrm/assets/schema.mjs';
+import { TrajectoryStore } from '../src_vrm/assets/trajectory_store.mjs';
+import { createAvatarEngine } from '../src_vrm/index.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ASSET_DIR = resolve(ROOT, 'assets/motion');

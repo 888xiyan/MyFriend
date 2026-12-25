@@ -9,7 +9,7 @@ import {
   quatSlerp,
   quatToRotVec,
   rotVecToQuat,
-} from '../src/motion/quat.mjs';
+} from '../src_vrm/motion/quat.mjs';
 
 describe('quaternion algebra', () => {
   it('normalizes to unit length', () => {

@@ -173,7 +173,7 @@ async function main() {
     },
   };
 
-  await writeFile(new URL('../docs/phase1-metrics.json', import.meta.url), JSON.stringify(report, null, 2));
+  await writeFile(new URL('../models/docs/phase1-metrics.json', import.meta.url), JSON.stringify(report, null, 2));
 
   const casesOk = results.every((r) => r.ok);
   const slotSplitOk = results

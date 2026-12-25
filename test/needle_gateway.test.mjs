@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createAvatarEngine } from '../src/index.mjs';
+import { createAvatarEngine } from '../src_vrm/index.mjs';
 
 function mockNeedle(handler) {
   return {

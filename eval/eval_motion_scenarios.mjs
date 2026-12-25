@@ -20,8 +20,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAvatarEngine, BASE_CODE_COUNT, CORE_BONE_INDICES_21, FRAME_DT, SAMPLE_RATE_HZ, forwardKinematics, footSolePosition } from '../src/index.mjs';
-import { quatAngle } from '../src/motion/quat.mjs';
+import { createAvatarEngine, BASE_CODE_COUNT, CORE_BONE_INDICES_21, FRAME_DT, SAMPLE_RATE_HZ, forwardKinematics, footSolePosition } from '../src_vrm/index.mjs';
+import { quatAngle } from '../src_vrm/motion/quat.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -290,7 +290,7 @@ function main() {
     scenarios,
   };
 
-  const outPath = resolve(ROOT, 'docs/eval-motion-report.json');
+  const outPath = resolve(ROOT, 'src_vrm/docs/eval-motion-report.json');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`);
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BONE_NAMES_53, FRAME_DT } from '../src/assets/schema.mjs';
-import { quatAngle, rotVecToQuat } from '../src/motion/quat.mjs';
-import { TangentSpaceSmoother } from '../src/motion/smoother.mjs';
+import { BONE_NAMES_53, FRAME_DT } from '../src_vrm/assets/schema.mjs';
+import { quatAngle, rotVecToQuat } from '../src_vrm/motion/quat.mjs';
+import { TangentSpaceSmoother } from '../src_vrm/motion/smoother.mjs';
 
 function pose(angle) {
   return {

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BONE_NAMES_53 } from '../src/assets/schema.mjs';
-import { TrajectoryStore } from '../src/assets/trajectory_store.mjs';
+import { BONE_NAMES_53 } from '../src_vrm/assets/schema.mjs';
+import { TrajectoryStore } from '../src_vrm/assets/trajectory_store.mjs';
 import {
   ConstrainedPoseSolver,
   detectSupportContact,
   verifyHardConstraints,
-} from '../src/motion/constraints.mjs';
-import { footSolePosition, forwardKinematics, snapRootToGround } from '../src/motion/fk.mjs';
-import { rotVecToQuat } from '../src/motion/quat.mjs';
+} from '../src_vrm/motion/constraints.mjs';
+import { footSolePosition, forwardKinematics, snapRootToGround } from '../src_vrm/motion/fk.mjs';
+import { rotVecToQuat } from '../src_vrm/motion/quat.mjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

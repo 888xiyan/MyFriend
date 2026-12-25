@@ -272,7 +272,7 @@ async function main() {
     weightDir: 'models/decision',
   };
 
-  await writeFile(resolve(ROOT, 'docs/phase2-metrics.json'), `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(resolve(ROOT, 'models/docs/phase2-metrics.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify({
     ok: true,
     elapsedMs: report.elapsedMs,
