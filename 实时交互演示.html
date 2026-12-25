@@ -1573,12 +1573,267 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       engine.lastStepMs = performance.now() - t0;
     }
 
+    // =========================================================================
+    // 2.5 EDGE TTS + WEB AUDIO ANALYSERNODE LIP-SYNC & SUBTITLE SYNC
+    // =========================================================================
+    const LIP_CHANNELS = ['aa', 'ih', 'ou', 'ee', 'oh'];
+    const MOUTH_AFFECTED_EMOTIONS = new Set(['happy', 'angry', 'sad', 'relaxed', 'surprised']);
+    const ttsState = {
+      ctx: null,
+      analyser: null,
+      timeBytes: null,
+      freqBytes: null,
+      source: null,
+      abortCtrl: null,
+      epoch: 0,
+      playing: false,
+      segStartAudioTime: 0,
+      virtualStartMs: 0,
+      virtualDurationMs: 0,
+      text: '',
+      boundaries: [],
+      lipWeights: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }
+    };
+
+    function ensureAudioContext() {
+      if (!ttsState.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        ttsState.ctx = new AudioCtx();
+        ttsState.analyser = ttsState.ctx.createAnalyser();
+        ttsState.analyser.fftSize = 256;
+        ttsState.analyser.smoothingTimeConstant = 0.6;
+        ttsState.timeBytes = new Uint8Array(ttsState.analyser.fftSize);
+        ttsState.freqBytes = new Uint8Array(ttsState.analyser.frequencyBinCount);
+        ttsState.analyser.connect(ttsState.ctx.destination);
+      }
+      if (ttsState.ctx.state === 'suspended') {
+        ttsState.ctx.resume().catch(() => {});
+      }
+      return ttsState.ctx;
+    }
+
+    function stopSpeechAndLipSync() {
+      ttsState.epoch += 1;
+      if (ttsState.abortCtrl) {
+        ttsState.abortCtrl.abort();
+        ttsState.abortCtrl = null;
+      }
+      if (ttsState.source) {
+        try { ttsState.source.stop(); } catch (_) {}
+        try { ttsState.source.disconnect(); } catch (_) {}
+        ttsState.source = null;
+      }
+      ttsState.playing = false;
+      ttsState.boundaries = [];
+      ttsState.virtualDurationMs = 0;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderSubtitleAt(elapsedMs) {
+      const el = document.getElementById('reply-text');
+      if (!el || !ttsState.text) return;
+      const list = ttsState.boundaries;
+      if (!list || list.length === 0) {
+        el.textContent = ttsState.text;
+        return;
+      }
+      let activeIdx = -1;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        const end = b.offsetMs + Math.max(80, b.durationMs || 0);
+        if (elapsedMs >= b.offsetMs && elapsedMs <= end) {
+          activeIdx = i;
+          break;
+        }
+        if (elapsedMs > end) activeIdx = i;
+      }
+      if (activeIdx < 0) {
+        el.textContent = ttsState.text;
+        return;
+      }
+      const activeWord = String(list[activeIdx].text || '').trim();
+      const idx = activeWord ? ttsState.text.indexOf(activeWord) : -1;
+      if (idx >= 0) {
+        const before = escapeHtml(ttsState.text.slice(0, idx));
+        const mid = escapeHtml(ttsState.text.slice(idx, idx + activeWord.length));
+        const after = escapeHtml(ttsState.text.slice(idx + activeWord.length));
+        el.innerHTML = `${before}<span style="color:#38bdf8;font-weight:600;text-decoration:underline;text-underline-offset:3px;">${mid}</span>${after}`;
+      } else {
+        el.textContent = ttsState.text;
+      }
+    }
+
+    function normalizeLipMap(raw) {
+      let sum = 0;
+      const out = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+      for (const ch of LIP_CHANNELS) {
+        const v = Math.max(0, Math.min(1, Number(raw[ch]) || 0));
+        out[ch] = v;
+        sum += v;
+      }
+      if (sum > 1) {
+        const s = 1 / sum;
+        for (const ch of LIP_CHANNELS) out[ch] *= s;
+      }
+      return out;
+    }
+
+    function updateLipSync(dt) {
+      const safeDt = Math.min(0.1, Math.max(0.001, dt || 0.016));
+      let target = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+
+      if (ttsState.playing && ttsState.source && ttsState.analyser) {
+        ttsState.analyser.getByteTimeDomainData(ttsState.timeBytes);
+        ttsState.analyser.getByteFrequencyData(ttsState.freqBytes);
+
+        let sqSum = 0;
+        for (let i = 0; i < ttsState.timeBytes.length; i++) {
+          const c = (ttsState.timeBytes[i] - 128) / 128;
+          sqSum += c * c;
+        }
+        const rms = Math.sqrt(sqSum / ttsState.timeBytes.length);
+        const fn = ttsState.freqBytes.length;
+        const lowEnd = Math.max(1, Math.floor(fn * 0.14));
+        const midEnd = Math.max(lowEnd + 1, Math.floor(fn * 0.45));
+        let low = 0, mid = 0, high = 0;
+        for (let i = 0; i < fn; i++) {
+          const v = ttsState.freqBytes[i] / 255;
+          if (i < lowEnd) low += v;
+          else if (i < midEnd) mid += v;
+          else high += v;
+        }
+        low /= lowEnd;
+        mid /= midEnd - lowEnd;
+        high /= Math.max(1, fn - midEnd);
+
+        const silenceThreshold = 0.02;
+        if (rms >= silenceThreshold) {
+          const open = Math.max(0, Math.min(1, (rms - silenceThreshold) * 3.2));
+          const bSum = low + mid + high;
+          if (bSum > 1e-6) {
+            const nl = low / bSum, nm = mid / bSum, nh = high / bSum;
+            target = normalizeLipMap({
+              aa: open * (0.25 + nm * 0.85),
+              oh: open * (nl * 0.85),
+              ou: open * (nl * 0.35),
+              ee: open * (nh * 0.6 + nm * 0.2),
+              ih: open * (nh * 0.55)
+            });
+          } else {
+            target.aa = open;
+          }
+        }
+
+        const elapsedMs = Math.max(0, (ttsState.ctx.currentTime - ttsState.segStartAudioTime) * 1000);
+        renderSubtitleAt(elapsedMs);
+      } else if (ttsState.playing && ttsState.virtualDurationMs > 0) {
+        const elapsedMs = performance.now() - ttsState.virtualStartMs;
+        renderSubtitleAt(elapsedMs);
+        if (elapsedMs >= ttsState.virtualDurationMs) {
+          ttsState.playing = false;
+          ttsState.virtualDurationMs = 0;
+          const el = document.getElementById('reply-text');
+          if (el) el.textContent = ttsState.text;
+        }
+      }
+
+      for (const ch of LIP_CHANNELS) {
+        const p = ttsState.lipWeights[ch] || 0;
+        const t = target[ch];
+        const rate = t > p ? 18 : 10;
+        const alpha = 1 - Math.exp(-rate * safeDt);
+        let next = p + (t - p) * alpha;
+        if (next < 0.002) next = 0;
+        ttsState.lipWeights[ch] = next;
+      }
+      ttsState.lipWeights = normalizeLipMap(ttsState.lipWeights);
+    }
+
+    async function speakReplyWithTTS(text) {
+      const clean = String(text || '').trim();
+      stopSpeechAndLipSync();
+      if (!clean) return;
+      const myEpoch = ttsState.epoch;
+      ttsState.text = clean;
+      const replyEl = document.getElementById('reply-text');
+      if (replyEl) replyEl.textContent = clean;
+
+      const ctrl = new AbortController();
+      ttsState.abortCtrl = ctrl;
+
+      try {
+        const resp = await fetch('http://127.0.0.1:8769/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean }),
+          signal: ctrl.signal
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (myEpoch !== ttsState.epoch) return;
+
+        if (!data.ok || !data.audioBase64) {
+          ttsState.boundaries = Array.isArray(data.boundaries) ? data.boundaries : [];
+          ttsState.virtualStartMs = performance.now();
+          ttsState.virtualDurationMs = Number(data.estimatedDurationMs) || Math.max(800, clean.length * 220);
+          ttsState.playing = true;
+          return;
+        }
+
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        const binStr = atob(data.audioBase64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        if (myEpoch !== ttsState.epoch) return;
+
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(ttsState.analyser);
+        src.onended = () => {
+          if (myEpoch !== ttsState.epoch) return;
+          ttsState.source = null;
+          ttsState.playing = false;
+          const el = document.getElementById('reply-text');
+          if (el) el.textContent = ttsState.text;
+        };
+        ttsState.source = src;
+        ttsState.boundaries = Array.isArray(data.boundaries) ? data.boundaries : [];
+        ttsState.segStartAudioTime = ctx.currentTime;
+        ttsState.playing = true;
+        src.start(0);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (myEpoch !== ttsState.epoch) return;
+        ttsState.boundaries = [];
+        ttsState.playing = false;
+      } finally {
+        if (ttsState.abortCtrl === ctrl) ttsState.abortCtrl = null;
+      }
+    }
+
     function applyExpressionsToRig() {
       const w = engine.exprWeights;
+      const lip = ttsState.lipWeights;
+      const lipSum = lip.aa + lip.ih + lip.ou + lip.ee + lip.oh;
+      const isSpeaking = lipSum > 0.05;
+      const suppress = isSpeaking ? 0.68 : 1.0;
+
       if (currentRig.type === 'vrm' && currentRig.vrm?.expressionManager) {
         const em = currentRig.vrm.expressionManager;
         for (const k of VRM_13_PRESETS) {
-          try { em.setValue(k, w[k]); } catch (_) {}
+          let val = w[k] || 0;
+          if (LIP_CHANNELS.includes(k)) {
+            val = Math.max(val, lip[k] || 0);
+          } else if (MOUTH_AFFECTED_EMOTIONS.has(k)) {
+            val *= suppress;
+          }
+          try { em.setValue(k, val); } catch (_) {}
         }
         return;
       }
@@ -1595,10 +1850,15 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         f.leftBrow.rotation.z = -browTilt;
         f.rightBrow.rotation.z = browTilt;
 
-        const mouthOpen = 0.7 + w.surprised * 1.4 + w.aa * 1.2 + w.oh * 1.0 + w.happy * 0.4;
-        const mouthWidth = 1.0 + w.happy * 0.45 - w.ou * 0.35 - w.sad * 0.2;
+        const aa = Math.max(w.aa || 0, lip.aa || 0);
+        const oh = Math.max(w.oh || 0, lip.oh || 0);
+        const ou = Math.max(w.ou || 0, lip.ou || 0);
+        const happy = (w.happy || 0) * suppress;
+        const surprised = (w.surprised || 0) * suppress;
+        const mouthOpen = 0.7 + surprised * 1.4 + aa * 1.2 + oh * 1.0 + happy * 0.4;
+        const mouthWidth = 1.0 + happy * 0.45 - ou * 0.35 - w.sad * 0.2;
         f.mouth.scale.set(mouthOpen, mouthWidth, 1);
-        f.mouth.position.y = 0.068 - w.sad * 0.006 + w.happy * 0.004;
+        f.mouth.position.y = 0.068 - w.sad * 0.006 + happy * 0.004;
 
         f.blushMat.opacity = Math.min(0.65, w.happy * 0.32 + w.relaxed * 0.18 + (engine.expression === 'shy' ? 0.55 : 0));
       }
@@ -1883,7 +2143,9 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         for (const it of plan.intents) addIntentTrack(normalizeGatewayIntent(it));
       }
 
-      document.getElementById('reply-text').textContent = plan.reply || '已执行指令。';
+      const replyText = plan.reply || '已执行指令。';
+      document.getElementById('reply-text').textContent = replyText;
+      if (plan.reply) speakReplyWithTTS(replyText);
       document.getElementById('reply-expr').textContent = plan.expression || 'neutral';
       document.getElementById('expr-label').textContent = plan.expression || 'neutral';
       document.getElementById('stat-plan-ms').textContent = `${latencyMs.toFixed(1)} ms`;
@@ -2068,6 +2330,7 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         node.quaternion.copy(_interpQ);
       }
 
+      updateLipSync(frameDt);
       applyExpressionsToRig();
       if (currentVrm) currentVrm.update(frameDt);
 
@@ -2129,6 +2392,7 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
 
     document.getElementById('cmd-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      ensureAudioContext();
       const input = document.getElementById('cmd-input');
       const val = input.value.trim();
       if (!val) return;

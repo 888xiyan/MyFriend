@@ -132,6 +132,7 @@ export function createAvatarEngine(options = {}) {
     telemetry,
     neuralHub,
     needleClient: options.needleClient ?? null,
+    ttsAdapter: options.ttsAdapter ?? null,
     idleReleaseMs: options.idleReleaseMs,
     weightsMode,
     assetMode,
@@ -162,7 +163,22 @@ export function createAvatarEngine(options = {}) {
 }
 
 export * from './assets/schema.mjs';
-export { applyFrameToVRM } from './presentation/vrm_adapter.mjs';
+export {
+  applyFrameToVRM,
+  EMOTION_CHANNELS,
+  LIP_SYNC_CHANNELS,
+  normalizeLipWeights,
+} from './presentation/vrm_adapter.mjs';
+export {
+  computeAudioFeatures,
+  createEmptyLipWeights,
+  extractLipWeightsFromEnergy,
+} from './presentation/lip_sync.mjs';
+export {
+  createVirtualTimelineBoundaries,
+  EdgeTTSAdapter,
+  estimateSpeechDurationMs,
+} from './tts/edge_tts_adapter.mjs';
 export {
   INTENT_VECTOR_DIM,
   EXPRESSION_VA_MAP,

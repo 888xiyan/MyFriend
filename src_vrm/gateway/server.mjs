@@ -13,17 +13,19 @@ import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
 import { formatProprioception } from '../semantic/proprioception.mjs';
+import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tts/edge_tts_adapter.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
+  constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, ttsAdapter = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
     this.neuralHub = neuralHub;
     this.needleClient = needleClient;
+    this.ttsAdapter = ttsAdapter;
     this.weightsMode = weightsMode;
     this.assetMode = assetMode;
     this.lifecycle = new LLMProcessLifecycle({
@@ -49,6 +51,10 @@ export class AvatarGateway {
 
   attachNeedleClient(needleClient) {
     this.needleClient = needleClient;
+  }
+
+  attachTTSAdapter(ttsAdapter) {
+    this.ttsAdapter = ttsAdapter;
   }
 
   #defaultPlanner() {
@@ -553,6 +559,7 @@ export class AvatarGateway {
             assetMode: this.assetMode,
             planner: this.#defaultPlanner(),
             needle: this.needleClient ? this.needleClient.snapshot() : { ready: false },
+            tts: this.ttsAdapter ? this.ttsAdapter.snapshot() : { provider: 'none', ready: false },
             lifecycle: this.lifecycle.snapshot(),
             metrics: this.llmClient.snapshotMetrics(),
           }));
@@ -603,6 +610,59 @@ export class AvatarGateway {
           res.end(JSON.stringify({ ok: true, ...result }));
           return;
         }
+        if (req.method === 'POST' && req.url === '/api/tts') {
+          const body = await readJsonBody(req);
+          const text = String(body.text ?? '').trim();
+          if (!text) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ ok: false, error: 'text is required' }));
+            return;
+          }
+          const abortCtrl = new AbortController();
+          const onClose = () => {
+            if (!res.writableEnded) abortCtrl.abort();
+          };
+          res.on('close', onClose);
+          try {
+            if (!this.ttsAdapter) {
+              const est = estimateSpeechDurationMs(text);
+              res.writeHead(200);
+              res.end(JSON.stringify({
+                ok: false,
+                fallback: true,
+                provider: 'virtual',
+                error: 'TTS adapter not configured',
+                estimatedDurationMs: est,
+                boundaries: createVirtualTimelineBoundaries(text, est),
+              }));
+              return;
+            }
+            const ttsResp = await this.ttsAdapter.synthesize({
+              text,
+              voice: body.voice ?? null,
+              rate: body.rate ?? '+0%',
+              pitch: body.pitch ?? '+0Hz',
+              signal: abortCtrl.signal,
+            });
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true, fallback: false, ...ttsResp }));
+          } catch (err) {
+            if (abortCtrl.signal.aborted) return;
+            const est = estimateSpeechDurationMs(text);
+            res.writeHead(200);
+            res.end(JSON.stringify({
+              ok: false,
+              fallback: true,
+              provider: 'virtual',
+              error: err?.message ?? String(err),
+              estimatedDurationMs: est,
+              boundaries: createVirtualTimelineBoundaries(text, est),
+            }));
+          } finally {
+            res.removeListener('close', onClose);
+          }
+          return;
+        }
         if (req.method === 'POST' && req.url === '/api/release') {
           const receipts = this.releaseNow();
           res.writeHead(200);
@@ -637,9 +697,11 @@ export class AvatarGateway {
   close() {
     this.lifecycle.release();
     const closingNeedle = this.needleClient?.close ? this.needleClient.close() : Promise.resolve();
-    if (!this.server) return closingNeedle;
+    const closingTTS = this.ttsAdapter?.close ? this.ttsAdapter.close() : Promise.resolve();
+    if (!this.server) return Promise.all([closingNeedle, closingTTS]).then(() => undefined);
     return Promise.all([
       closingNeedle,
+      closingTTS,
       new Promise((resolve) => this.server.close(() => resolve())),
     ]).then(() => undefined);
   }

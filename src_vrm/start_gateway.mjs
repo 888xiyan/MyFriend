@@ -12,7 +12,7 @@
  * - NEEDLE_PYTHON / NEEDLE_WEIGHTS / NEEDLE_TOOLS
  */
 
-import { createAvatarEngine, FRAME_DT } from './index.mjs';
+import { createAvatarEngine, EdgeTTSAdapter, FRAME_DT } from './index.mjs';
 import { NeedleClient } from './semantic/needle_client.mjs';
 
 const host = process.env.GATEWAY_HOST ?? '127.0.0.1';
@@ -23,6 +23,7 @@ const idleReleaseMs = Number(process.env.IDLE_RELEASE_MS ?? 5 * 60 * 1000);
 const warmupOnStart = process.env.WARMUP_ON_START !== 'false';
 const requireLlm = process.env.REQUIRE_LLM === 'true';
 const enableNeedle = process.env.ENABLE_NEEDLE !== 'false';
+const enableTTS = process.env.ENABLE_TTS !== 'false';
 
 const engine = createAvatarEngine({
   llamaServerUrl,
@@ -55,6 +56,14 @@ if (enableNeedle) {
     ticking = false;
     process.exit(1);
   }
+}
+
+if (enableTTS) {
+  const ttsAdapter = new EdgeTTSAdapter();
+  engine.gateway.attachTTSAdapter(ttsAdapter);
+  ttsAdapter.start()
+    .then((info) => console.log(`Edge TTS ready: voice=${info.voice}`))
+    .catch((err) => console.warn(`Edge TTS unavailable (falling back to virtual subtitles): ${err?.message ?? err}`));
 }
 
 await engine.gateway.startServer({ host, port });
