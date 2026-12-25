@@ -207,3 +207,11 @@ export { EdgeServer } from './edge/server.mjs';
 export { BrainService } from './brain/service.mjs';
 export { detectSupportContact } from './motion/constraints.mjs';
 export { forwardKinematics, footSolePosition, snapRootToGround } from './motion/fk.mjs';
+export {
+  applyGripPresetToRotations,
+  armAndFingerMaskForSide,
+  buildFingerGripRotations,
+  fingerBonesForSide,
+  GRIP_PRESETS,
+  solveTwoBoneArmIK,
+} from './motion/arm_ik.mjs';

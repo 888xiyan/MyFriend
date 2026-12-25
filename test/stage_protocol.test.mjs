@@ -285,3 +285,87 @@ test('P1 stage loop: turn_start -> steps + cached mp3 -> step_ack dedup -> stale
     await gw.close();
   }
 });
+
+test('P2 Two-Bone Arm IK enforces desk surface floor and reachability', async () => {
+  const { solveTwoBoneArmIK, buildFingerGripRotations, fingerBonesForSide } = await import('../src_vrm/motion/arm_ik.mjs');
+
+  const okIk = solveTwoBoneArmIK({
+    side: 'right',
+    shoulderWorldPos: [-0.164, 1.30, 0],
+    targetWorldPos: [-0.22, 0.95, -0.25],
+    minSurfaceY: 0.75,
+  });
+  assert.equal(okIk.reachable, true);
+  assert.equal(okIk.upperArmQuat.length, 4);
+  assert.equal(okIk.lowerArmQuat.length, 4);
+
+  // Below desk surface gets clamped above top_y
+  const clampedIk = solveTwoBoneArmIK({
+    side: 'right',
+    shoulderWorldPos: [-0.164, 1.30, 0],
+    targetWorldPos: [-0.22, 0.60, -0.25],
+    minSurfaceY: 0.75,
+  });
+  assert.ok(clampedIk.clampedTarget[1] >= 0.77);
+
+  // Far target returns reachable: false without throwing
+  const farIk = solveTwoBoneArmIK({
+    side: 'right',
+    shoulderWorldPos: [-0.164, 1.30, 0],
+    targetWorldPos: [5.0, 2.0, -5.0],
+  });
+  assert.equal(farIk.reachable, false);
+
+  // Grip preset produces strictly 15 finger bones for that hand
+  const fingers = buildFingerGripRotations('right', 'cylinder_medium');
+  assert.deepEqual(Object.keys(fingers).sort(), [...fingerBonesForSide('right')].sort());
+  assert.equal(Object.keys(fingers).length, 15);
+});
+
+test('P2 grasp and put-down emit arm+finger sparse_frames and attach_prop / detach_prop events', async () => {
+  const { buildPropInteractionStep } = await import('../src_vrm/gateway/stage_session.mjs');
+  const scene = {
+    scene_version: 14,
+    surfaces: [{ id: 'desk_main', top_y: 0.75 }],
+    props: [
+      {
+        id: 'cup_main',
+        label: '水杯',
+        state: { held: false, holder: null },
+        affordances: ['grasp', 'put_down'],
+        sockets: {
+          approach: [-0.22, 1.05, -0.35],
+          grasp: { pos: [-0.22, 1.00, -0.28], grip_preset: 'cylinder_medium' },
+        },
+      },
+    ],
+  };
+
+  const grasp = buildPropInteractionStep({
+    turnId: 't_grasp',
+    epoch: 5,
+    seq: 1,
+    prompt: '把桌上的水杯拿起来',
+    scene,
+    actorState: { anchor_pos: [0, 0, 0], hand_occupancy: { left: null, right: null } },
+  });
+  assert.equal(grasp.reachable, true);
+  assert.equal(grasp.step.events[0].type, 'attach_prop');
+  assert.equal(grasp.step.events[0].prop_id, 'cup_main');
+  assert.equal(grasp.step.events[0].expected_scene_version, 14);
+  assert.equal(grasp.step.patch.motion.bone_mask.length, 19); // 4 arm + 15 fingers
+  assert.equal(grasp.step.patch.motion.frames.length, 3);
+
+  const drop = buildPropInteractionStep({
+    turnId: 't_drop',
+    epoch: 6,
+    seq: 1,
+    prompt: '把水杯放下',
+    scene: { ...scene, scene_version: 15 },
+    actorState: { anchor_pos: [0, 0, 0], hand_occupancy: { left: null, right: 'cup_main' } },
+  });
+  assert.equal(drop.reachable, true);
+  assert.equal(drop.step.events[0].type, 'detach_prop');
+  assert.equal(drop.step.events[0].prop_id, 'cup_main');
+  assert.equal(drop.step.events[0].expected_scene_version, 15);
+});

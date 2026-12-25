@@ -9,6 +9,11 @@
  */
 
 import { BONE_NAMES_53, FRAME_DT, SAMPLE_RATE_HZ } from '../assets/schema.mjs';
+import {
+  armAndFingerMaskForSide,
+  buildFingerGripRotations,
+  solveTwoBoneArmIK,
+} from '../motion/arm_ik.mjs';
 import { ExpressionMixer } from '../presentation/expression_mixer.mjs';
 import { parseTaggedSegments } from '../semantic/segment_parser.mjs';
 import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tts/edge_tts_adapter.mjs';
@@ -46,6 +51,165 @@ export function normalizeBoundariesSnakeCase(boundaries) {
     offset_ms: Number(b.offset_ms ?? b.offsetMs ?? 0),
     duration_ms: Number(b.duration_ms ?? b.durationMs ?? 0),
   }));
+}
+
+/** 根据 prompt / scene.props / actor_state 生成抓握或放下道具的 IK sparse_frames 与离散事件 */
+export function buildPropInteractionStep({
+  turnId,
+  epoch,
+  seq,
+  prompt,
+  scene,
+  actorState,
+}) {
+  const props = Array.isArray(scene?.props) ? scene.props : [];
+  if (props.length === 0) return null;
+
+  const text = String(prompt ?? '');
+  const wantGrasp = /拿|抓|端|捡|举起.*杯|pickup|grasp|pick up/i.test(text);
+  const wantPutDown = /放下|放回|松开|put down|drop|release/i.test(text);
+  if (!wantGrasp && !wantPutDown) return null;
+
+  const expectedSceneVersion = scene?.scene_version ?? null;
+  const surfaces = Array.isArray(scene?.surfaces) ? scene.surfaces : [];
+  const minSurfaceY = surfaces.length > 0
+    ? Math.max(...surfaces.map((s) => (Number.isFinite(s?.top_y) ? s.top_y : -Infinity)))
+    : null;
+  const surfaceFloor = Number.isFinite(minSurfaceY) && minSurfaceY > -Infinity ? minSurfaceY : null;
+
+  const anchorPos = Array.isArray(actorState?.anchor_pos) ? actorState.anchor_pos : [0, 0, 0];
+  const side = /左|left/i.test(text) ? 'left' : 'right';
+  const shoulderWorldPos = [
+    anchorPos[0] + (side === 'left' ? 0.164 : -0.164),
+    anchorPos[1] + 1.30,
+    anchorPos[2],
+  ];
+
+  // 放下手中已握持道具
+  if (wantPutDown) {
+    const heldId = actorState?.hand_occupancy?.[side] ?? actorState?.hand_occupancy?.right ?? actorState?.hand_occupancy?.left;
+    if (!heldId) return null;
+    const actualSide = actorState?.hand_occupancy?.right === heldId ? 'right' : (actorState?.hand_occupancy?.left === heldId ? 'left' : side);
+    const mask = armAndFingerMaskForSide(actualSide);
+    const openFingers = buildFingerGripRotations(actualSide, 'open');
+    return {
+      step: {
+        schema_version: SCHEMA_VERSION,
+        type: 'step',
+        turn_id: turnId,
+        epoch,
+        seq,
+        expected_scene_version: expectedSceneVersion,
+        continue: true,
+        patch: {
+          motion: {
+            mode: 'sparse_frames',
+            sample_rate_hz: SAMPLE_RATE_HZ,
+            bone_mask: mask,
+            frames: [
+              { t_ms: 0, rotations: { ...openFingers } },
+              { t_ms: 250, rotations: { ...openFingers } },
+            ],
+          },
+        },
+        events: [
+          {
+            t_ms: 250,
+            type: 'detach_prop',
+            prop_id: heldId,
+            hand: actualSide,
+            expected_scene_version: expectedSceneVersion,
+          },
+        ],
+        need_ack: true,
+      },
+      reachable: true,
+      prop_id: heldId,
+    };
+  }
+
+  // 抓握桌面上的可用道具
+  const matched = props.find((p) =>
+    p &&
+    p.sockets?.grasp?.pos &&
+    (!p.state?.held) &&
+    ((p.label && text.includes(p.label)) || (p.id && text.includes(p.id))),
+  ) ?? props.find((p) => p && p.sockets?.grasp?.pos && !p.state?.held && Array.isArray(p.affordances) && p.affordances.includes('grasp'));
+
+  if (!matched) return null;
+
+  const approachPos = Array.isArray(matched.sockets?.approach) ? matched.sockets.approach : matched.sockets.grasp.pos;
+  const graspPos = matched.sockets.grasp.pos;
+  const presetName = matched.sockets?.grasp?.grip_preset ?? 'cylinder_medium';
+
+  const ikApproach = solveTwoBoneArmIK({ side, shoulderWorldPos, targetWorldPos: approachPos, minSurfaceY: surfaceFloor });
+  const ikGrasp = solveTwoBoneArmIK({ side, shoulderWorldPos, targetWorldPos: graspPos, minSurfaceY: surfaceFloor });
+  if (!ikGrasp.reachable) {
+    return { reachable: false, prop_id: matched.id, step: null };
+  }
+
+  const upperName = side === 'left' ? 'leftUpperArm' : 'rightUpperArm';
+  const lowerName = side === 'left' ? 'leftLowerArm' : 'rightLowerArm';
+  const mask = armAndFingerMaskForSide(side);
+  const openFingers = buildFingerGripRotations(side, 'open');
+  const gripFingers = buildFingerGripRotations(side, presetName);
+
+  return {
+    reachable: true,
+    prop_id: matched.id,
+    step: {
+      schema_version: SCHEMA_VERSION,
+      type: 'step',
+      turn_id: turnId,
+      epoch,
+      seq,
+      expected_scene_version: expectedSceneVersion,
+      continue: true,
+      patch: {
+        motion: {
+          mode: 'sparse_frames',
+          sample_rate_hz: SAMPLE_RATE_HZ,
+          bone_mask: mask,
+          frames: [
+            {
+              t_ms: 0,
+              rotations: {
+                [upperName]: roundQuat(ikApproach.upperArmQuat),
+                [lowerName]: roundQuat(ikApproach.lowerArmQuat),
+                ...openFingers,
+              },
+            },
+            {
+              t_ms: 450,
+              rotations: {
+                [upperName]: roundQuat(ikGrasp.upperArmQuat),
+                [lowerName]: roundQuat(ikGrasp.lowerArmQuat),
+                ...openFingers,
+              },
+            },
+            {
+              t_ms: 650,
+              rotations: {
+                [upperName]: roundQuat(ikGrasp.upperArmQuat),
+                [lowerName]: roundQuat(ikGrasp.lowerArmQuat),
+                ...gripFingers,
+              },
+            },
+          ],
+        },
+      },
+      events: [
+        {
+          t_ms: 650,
+          type: 'attach_prop',
+          prop_id: matched.id,
+          hand: side,
+          expected_scene_version: expectedSceneVersion,
+        },
+      ],
+      need_ack: true,
+    },
+  };
 }
 
 /** 从 MotionController 采样一组仅含 bone_mask 骨骼的稀疏帧 */
@@ -193,9 +357,24 @@ export class StageSessionManager {
       const steps = [];
       let seq = 0;
 
+      // 0. 若涉及场景道具抓握/放下，优先使用解析式 Two-Bone IK + 15 指骨预设 + 离散事件
+      const propAction = buildPropInteractionStep({
+        turnId,
+        epoch,
+        seq: seq + 1,
+        prompt,
+        scene,
+        actorState,
+      });
+      if (propAction?.step) {
+        seq += 1;
+        steps.push(propAction.step);
+        if (onStep) await onStep(propAction.step);
+      }
+
       // 1. 局部动作步（仅在有可执行动作时发 sparse_frames，绝不覆盖未列出的骨骼）
       const intents = Array.isArray(plan?.intents) ? plan.intents : [];
-      if (intents.length > 0 && this.gateway?.motionController) {
+      if (!propAction?.step && intents.length > 0 && this.gateway?.motionController) {
         const first = intents[0];
         const mask = boneMaskForSide(first.side);
         const motionPatch = sampleSparseMotionPatch(
