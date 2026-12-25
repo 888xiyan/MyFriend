@@ -8,7 +8,15 @@
  * - POST /api/release  中断当前动作并返回待机底座
  */
 
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import {
+  BONE_NAMES_53,
+  EXPECTED_SKELETON_HASH,
+  EXPRESSION_ENUM,
+  SAMPLE_RATE_HZ,
+} from '../assets/schema.mjs';
+import { LIP_SYNC_CHANNELS } from '../presentation/vrm_adapter.mjs';
 import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
@@ -17,15 +25,17 @@ import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tt
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
+import { StageSessionManager } from './stage_session.mjs';
 
 export class AvatarGateway {
-  constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, ttsAdapter = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
+  constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, ttsAdapter = null, actorVrmPath = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
     this.llmClient = llmClient;
     this.motionController = motionController;
     this.telemetry = telemetry;
     this.neuralHub = neuralHub;
     this.needleClient = needleClient;
     this.ttsAdapter = ttsAdapter;
+    this.actorVrmPath = actorVrmPath;
     this.weightsMode = weightsMode;
     this.assetMode = assetMode;
     this.lifecycle = new LLMProcessLifecycle({
@@ -39,6 +49,7 @@ export class AvatarGateway {
     this.history = [];
     this.slot0History = [];
     this.server = null;
+    this.stageSession = new StageSessionManager({ gateway: this });
   }
 
   async #ensureLlmReady() {
@@ -57,6 +68,36 @@ export class AvatarGateway {
     this.ttsAdapter = ttsAdapter;
   }
 
+  attachActorVrmPath(vrmPath) {
+    this.actorVrmPath = vrmPath ? String(vrmPath) : null;
+  }
+
+  getActorProfile() {
+    const vrmAvailable = Boolean(this.actorVrmPath && existsSync(this.actorVrmPath));
+    const ttsProviders = this.ttsAdapter ? [this.ttsAdapter.provider ?? 'edge', 'virtual'] : ['virtual'];
+    return {
+      schema_version: '1.0',
+      actor_id: 'vrm_main',
+      vrm_available: vrmAvailable,
+      vrm_url: vrmAvailable ? '/api/actor/model.vrm' : null,
+      skeleton: {
+        sample_rate_hz: SAMPLE_RATE_HZ,
+        bone_count: BONE_NAMES_53.length,
+        bone_names: [...BONE_NAMES_53],
+        skeleton_hash: EXPECTED_SKELETON_HASH,
+        coordinate_system: 'right-handed-y-up-meters',
+      },
+      capabilities: {
+        expressions: [...EXPRESSION_ENUM],
+        lip_channels: [...LIP_SYNC_CHANNELS],
+        tts_providers: ttsProviders,
+        supports_partial_patch: true,
+        supports_step_loop: true,
+        stage_transport: ['http', 'sse'],
+      },
+    };
+  }
+
   #defaultPlanner() {
     return this.needleClient?.ready ? 'needle' : 'llm';
   }
@@ -66,18 +107,18 @@ export class AvatarGateway {
    * - planner=needle：先走反射弧；空调用且 connectLlm 时升级本地模型
    * - planner=llm：保持原来的 Slot 0 / Slot 1 链路
    */
-  async handleMessage(text, { interrupt = false, planner = null, connectLlm = true } = {}) {
+  async handleMessage(text, { interrupt = false, planner = null, connectLlm = true, scene = null, actorState = null } = {}) {
     const mode = planner === 'llm' || planner === 'needle' ? planner : this.#defaultPlanner();
     if (mode === 'needle') {
-      return this.#handleNeedleMessage(text, { interrupt, connectLlm: connectLlm !== false });
+      return this.#handleNeedleMessage(text, { interrupt, connectLlm: connectLlm !== false, scene, actorState });
     }
-    return this.#handleLlmMessage(text, { interrupt });
+    return this.#handleLlmMessage(text, { interrupt, scene, actorState });
   }
 
-  async #handleNeedleMessage(text, { interrupt = false, connectLlm = true } = {}) {
+  async #handleNeedleMessage(text, { interrupt = false, connectLlm = true, scene = null, actorState = null } = {}) {
     const myEpoch = interrupt ? this.queue.interrupt() : this.queue.epoch;
     if (!this.needleClient?.ready) {
-      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch, scene, actorState });
       return {
         ok: false,
         error: this.needleClient?.lastError || 'Needle worker is not ready',
@@ -91,7 +132,7 @@ export class AvatarGateway {
     try {
       needleResp = await this.needleClient.complete(text);
     } catch (err) {
-      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch });
+      if (connectLlm) return this.#handleLlmMessage(text, { interrupt: false, epoch: myEpoch, scene, actorState });
       return {
         ok: false,
         error: err?.message ?? String(err),
@@ -116,7 +157,7 @@ export class AvatarGateway {
 
     if (!compiled.hit) {
       if (connectLlm) {
-        const llmResult = await this.#handleLlmMessage(text, { interrupt, epoch: myEpoch });
+        const llmResult = await this.#handleLlmMessage(text, { interrupt, epoch: myEpoch, scene, actorState });
         return { ...llmResult, ...needleMeta, escalated: true, planner: 'llm' };
       }
       const reply = '这句需要本地模型处理。当前未连接本地模型。';
@@ -298,11 +339,11 @@ export class AvatarGateway {
   }
 
   /** Slot 0 必经，指令模式绝不调 Slot 1 */
-  async #handleLlmMessage(text, { interrupt = false, epoch = null } = {}) {
+  async #handleLlmMessage(text, { interrupt = false, epoch = null, scene = null, actorState = null } = {}) {
     await this.#ensureLlmReady();
     const myEpoch = epoch ?? (interrupt ? this.queue.interrupt() : this.queue.epoch);
 
-    const intentResp = await this.llmClient.planIntent(text, this.slot0History, this.#bodyContext());
+    const intentResp = await this.llmClient.planIntent(text, this.slot0History, this.#bodyContext(scene, actorState));
     if (this.queue.isStale(myEpoch)) {
       return { aborted: true, reason: 'superseded by newer command' };
     }
@@ -424,7 +465,7 @@ export class AvatarGateway {
     }
 
     // operation === 'chat'：仅此时调用 Slot 1 生成中文回复、13 种情绪与挥手开关
-    const dlgResp = await this.llmClient.generateDialogue(text, this.history, this.#bodyContext());
+    const dlgResp = await this.llmClient.generateDialogue(text, this.history, this.#bodyContext(scene, actorState));
     if (this.queue.isStale(myEpoch)) {
       return { aborted: true, reason: 'superseded by newer command' };
     }
@@ -499,9 +540,10 @@ export class AvatarGateway {
     });
   }
 
-  #bodyContext() {
-    if (!this.neuralHub) return '';
-    return formatProprioception(this.neuralHub.snapshot());
+  #bodyContext(scene = null, actorState = null) {
+    const snapshot = this.neuralHub ? this.neuralHub.snapshot() : null;
+    if (!snapshot && !scene && !actorState) return '';
+    return formatProprioception(snapshot, { scene, actorState });
   }
 
   #pushSlot0History(text, intent) {
@@ -540,7 +582,8 @@ export class AvatarGateway {
       }
 
       try {
-        if (req.method === 'GET' && req.url === '/api/health') {
+        const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+        if (req.method === 'GET' && pathname === '/api/health') {
           let llama = this.lifecycle.lastHealth;
           try {
             llama = await this.llmClient.probeHealth();
@@ -565,7 +608,26 @@ export class AvatarGateway {
           }));
           return;
         }
-        if (req.method === 'GET' && req.url === '/api/state') {
+        if (req.method === 'GET' && pathname === '/api/actor') {
+          res.writeHead(200);
+          res.end(JSON.stringify(this.getActorProfile()));
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/actor/model.vrm') {
+          if (!this.actorVrmPath || !existsSync(this.actorVrmPath)) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'ACTOR_VRM_PATH not configured or file missing' }));
+            return;
+          }
+          const stat = statSync(this.actorVrmPath);
+          res.writeHead(200, {
+            'Content-Type': 'model/gltf-binary',
+            'Content-Length': String(stat.size),
+          });
+          createReadStream(this.actorVrmPath).pipe(res);
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/state') {
           res.writeHead(200);
           res.end(JSON.stringify({
             ok: true,
@@ -608,6 +670,71 @@ export class AvatarGateway {
           const result = this.neuralHub.dispatch(env);
           res.writeHead(200);
           res.end(JSON.stringify({ ok: true, ...result }));
+          return;
+        }
+        if (req.method === 'GET' && pathname.startsWith('/api/tts/') && pathname.endsWith('.mp3')) {
+          const audioId = pathname.slice('/api/tts/'.length, -'.mp3'.length);
+          const cached = this.stageSession.getCachedAudio(audioId);
+          if (!cached) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'TTS audio not found or expired' }));
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': cached.mimeType || 'audio/mpeg',
+            'Content-Length': String(cached.buffer.length),
+          });
+          res.end(cached.buffer);
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/stage/turn_start') {
+          const body = await readJsonBody(req);
+          const result = await this.stageSession.handleTurnStart(body);
+          res.writeHead(200);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/stage/step_ack') {
+          const body = await readJsonBody(req);
+          const result = this.stageSession.handleStepAck(body);
+          res.writeHead(200);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/stage/cancel') {
+          const body = await readJsonBody(req);
+          const result = this.stageSession.handleCancel(body);
+          res.writeHead(200);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/stage/stream') {
+          const body = await readJsonBody(req);
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+          });
+          const sendEvent = (event, payload) => {
+            if (!res.writableEnded) {
+              res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+            }
+          };
+          const onClose = () => {
+            if (!res.writableEnded) {
+              this.stageSession.handleCancel({ turn_id: body.turn_id, epoch: body.epoch });
+            }
+          };
+          res.on('close', onClose);
+          try {
+            const result = await this.stageSession.handleTurnStart(body, {
+              onStep: (step) => sendEvent('step', step),
+            });
+            sendEvent('turn_end', result.end);
+          } finally {
+            res.removeListener('close', onClose);
+            if (!res.writableEnded) res.end();
+          }
           return;
         }
         if (req.method === 'POST' && req.url === '/api/tts') {
@@ -669,13 +796,17 @@ export class AvatarGateway {
           res.end(JSON.stringify({ ok: true, receipts }));
           return;
         }
-        if (req.method === 'POST' && req.url === '/api/message') {
+        if (req.method === 'POST' && pathname === '/api/message') {
           const body = await readJsonBody(req);
           const inputText = String(body.text ?? body.message ?? '');
+          const scene = body.scene ?? body.sceneContext ?? null;
+          const actorState = body.actor_state ?? body.actorState ?? null;
           const result = await this.handleMessage(inputText, {
             interrupt: Boolean(body.interrupt),
             planner: body.planner ?? null,
             connectLlm: body.connectLlm,
+            scene,
+            actorState,
           });
           res.writeHead(200);
           res.end(JSON.stringify(result));

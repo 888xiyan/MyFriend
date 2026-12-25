@@ -24,6 +24,7 @@ const warmupOnStart = process.env.WARMUP_ON_START !== 'false';
 const requireLlm = process.env.REQUIRE_LLM === 'true';
 const enableNeedle = process.env.ENABLE_NEEDLE !== 'false';
 const enableTTS = process.env.ENABLE_TTS !== 'false';
+const actorVrmPath = process.env.ACTOR_VRM_PATH ?? null;
 
 const engine = createAvatarEngine({
   llamaServerUrl,
@@ -64,6 +65,11 @@ if (enableTTS) {
   ttsAdapter.start()
     .then((info) => console.log(`Edge TTS ready: voice=${info.voice}`))
     .catch((err) => console.warn(`Edge TTS unavailable (falling back to virtual subtitles): ${err?.message ?? err}`));
+}
+
+if (actorVrmPath) {
+  engine.gateway.attachActorVrmPath(actorVrmPath);
+  console.log(`Actor VRM: ${actorVrmPath}`);
 }
 
 await engine.gateway.startServer({ host, port });
