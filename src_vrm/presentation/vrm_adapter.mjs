@@ -60,7 +60,7 @@ export function normalizeLipWeights(raw) {
 export function applyFrameToVRM(vrm, frameOutput, options = {}) {
   if (!vrm || !frameOutput?.pose) return;
 
-  const { pose, expressionWeights, lipWeights } = frameOutput;
+  const { pose, expressionWeights, lipWeights, gaze } = frameOutput;
   const humanoid = vrm.humanoid;
 
   if (humanoid?.getNormalizedBoneNode) {
@@ -77,6 +77,19 @@ export function applyFrameToVRM(vrm, frameOutput, options = {}) {
       const node = humanoid.getNormalizedBoneNode(boneName);
       if (node?.quaternion) {
         node.quaternion.set(q[0], q[1], q[2], q[3]);
+      }
+    }
+
+    // 可选写入眼球微动（gaze: { yaw, pitch }，弧度）
+    if (gaze && (Number.isFinite(gaze.yaw) || Number.isFinite(gaze.pitch))) {
+      const yaw = Number.isFinite(gaze.yaw) ? gaze.yaw : 0;
+      const pitch = Number.isFinite(gaze.pitch) ? gaze.pitch : 0;
+      for (const eyeName of ['leftEye', 'rightEye']) {
+        const eyeNode = humanoid.getNormalizedBoneNode(eyeName);
+        if (eyeNode?.rotation) {
+          eyeNode.rotation.y = yaw;
+          eyeNode.rotation.x = pitch;
+        }
       }
     }
   }

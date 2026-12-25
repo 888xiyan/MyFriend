@@ -174,6 +174,11 @@ export {
   createEmptyLipWeights,
   extractLipWeightsFromEnergy,
 } from './presentation/lip_sync.mjs';
+export { ExpressionMixer } from './presentation/expression_mixer.mjs';
+export {
+  parseTaggedSegments,
+  StreamingSegmentParser,
+} from './semantic/segment_parser.mjs';
 export {
   createVirtualTimelineBoundaries,
   EdgeTTSAdapter,

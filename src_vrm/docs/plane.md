@@ -187,10 +187,10 @@ synthesize({ text, voice, rate, pitch, expression, signal })
   - [x] `vrm_adapter.mjs` 补齐 `aa / ih / ou / ee / oh` 通道
   - [x] `edge_tts_adapter.mjs` 与网关 `POST /api/tts` 就绪（含 `boundaries` 与取消/超时）
   - [x] 前端 `AudioContext.currentTime` 主时钟 + `AnalyserNode` 实时口型 + 字幕高亮跑通
-- [ ] **阶段二（丰富表情）**
-  - [ ] 表情混合器上线（VA 二维坐标 + 自然眨眼 + 眼球微动 + `0.2~0.4s` 指数平滑）
-  - [ ] 表情与口型防穿模抑制生效
-  - [ ] `0.8B` 反射弧 + `4B on SGLang` 流式标签与 `epoch` 打断闭环
+- [x] **阶段二（丰富表情）**
+  - [x] 表情混合器上线（VA 二维坐标 + 自然眨眼 + 眼球微动 + `0.2~0.4s` 指数平滑）
+  - [x] 表情与口型防穿模抑制生效
+  - [x] `0.8B` 反射弧 + `4B on SGLang` 流式标签与 `epoch` 打断闭环
 - [ ] **阶段三（复杂动作）**
   - [ ] `assets/motion/trajectories/` 扩充真实 `.vrma` / 动捕转换的 `.bin` 片段
   - [ ] 重训 `skill_selector` 与 `body_transition`（按需将历史长度扩到 4）

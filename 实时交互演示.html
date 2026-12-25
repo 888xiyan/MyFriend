@@ -1531,20 +1531,85 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
       engine.lastRawVelDeg = rawVelSum / Math.max(1, counted);
       engine.lastSmoothVelDeg = smoothVelSum / Math.max(1, counted);
 
-      // 4. Auto-blink & semantic expression interpolation
-      engine.blinkTimer -= dt;
-      if (engine.blinkTimer <= 0) {
-        engine.blinkProgress = 1.0;
-        engine.blinkTimer = 2.6 + Math.random() * 2.8;
+      // 4. VA-driven expression mixer (2.5~5.5s auto-blink + double-blink + gaze micro-saccade + 0.26s exp smooth)
+      const EXPR_VA_TABLE = {
+        neutral: [0, 0], happy: [0.8, 0.4], excited: [0.9, 0.9], gentle: [0.6, -0.2],
+        shy: [0.35, 0.25], surprised: [0.15, 0.85], confused: [-0.2, 0.2],
+        thinking: [0.05, -0.1], sad: [-0.8, -0.4], worried: [-0.55, 0.45],
+        annoyed: [-0.6, 0.6], sleepy: [0.1, -0.9], proud: [0.7, 0.5]
+      };
+      if (!engine.exprMixer) {
+        engine.exprMixer = {
+          va: [0, 0],
+          blinkPhase: 0,
+          blinkDur: 0.15,
+          isBlinking: false,
+          pendingDouble: false,
+          gaze: { yaw: 0, pitch: 0 },
+          targetGaze: { yaw: 0, pitch: 0 },
+          gazeTimer: 1.4,
+          lingerTimer: 0,
+          wasSpeaking: false
+        };
       }
-      if (engine.blinkProgress > 0) {
-        engine.blinkProgress = Math.max(0, engine.blinkProgress - dt * 5.2);
+      const mx = engine.exprMixer;
+      const isSpeakingNow = typeof ttsState !== 'undefined' && ttsState.playing;
+      if (isSpeakingNow) {
+        mx.wasSpeaking = true;
+        mx.lingerTimer = 0.4;
+      } else if (mx.wasSpeaking) {
+        mx.lingerTimer -= dt;
+        if (mx.lingerTimer <= 0) mx.wasSpeaking = false;
       }
-      const blinkWave = Math.sin(engine.blinkProgress * Math.PI);
+      const smoothAlpha = 1 - Math.exp(-dt / 0.26);
+      const tgtVA = EXPR_VA_TABLE[engine.expression] || EXPR_VA_TABLE.neutral;
+      mx.va[0] += (tgtVA[0] - mx.va[0]) * smoothAlpha;
+      mx.va[1] += (tgtVA[1] - mx.va[1]) * smoothAlpha;
+      const arousalScale = Math.max(0.72, Math.min(1.3, 1 - mx.va[1] * 0.18));
+
+      if (mx.isBlinking) {
+        mx.blinkPhase += dt;
+        if (mx.blinkPhase >= mx.blinkDur) {
+          mx.isBlinking = false;
+          mx.blinkPhase = 0;
+          if (mx.pendingDouble) {
+            mx.pendingDouble = false;
+            engine.blinkTimer = 0.08 + Math.random() * 0.06;
+          } else {
+            engine.blinkTimer = (2.5 + Math.random() * 3.0) * arousalScale;
+          }
+        }
+      } else {
+        engine.blinkTimer -= dt;
+        if (engine.blinkTimer <= 0) {
+          mx.isBlinking = true;
+          mx.blinkPhase = 0;
+          mx.blinkDur = 0.14 + Math.random() * 0.04;
+          mx.pendingDouble = Math.random() < 0.15;
+        }
+      }
+      const blinkWave = mx.isBlinking ? Math.sin((mx.blinkPhase / mx.blinkDur) * Math.PI) : 0;
+
+      mx.gazeTimer -= dt;
+      if (mx.gazeTimer <= 0) {
+        const amp = isSpeakingNow ? 0.055 : 0.032;
+        mx.targetGaze.yaw = (Math.random() * 2 - 1) * amp;
+        mx.targetGaze.pitch = (Math.random() * 2 - 1) * (amp * 0.65);
+        mx.gazeTimer = (isSpeakingNow ? 0.7 + Math.random() * 1.1 : 1.5 + Math.random() * 2.2) * arousalScale;
+      }
+      const gazeAlpha = 1 - Math.exp(-dt / 0.12);
+      mx.gaze.yaw += (mx.targetGaze.yaw - mx.gaze.yaw) * gazeAlpha;
+      mx.gaze.pitch += (mx.targetGaze.pitch - mx.gaze.pitch) * gazeAlpha;
+
       const targetExpr = SEMANTIC_EXPR_MAP[engine.expression] || SEMANTIC_EXPR_MAP.neutral;
+      const baseBlink = Math.max(0, Math.min(0.85, targetExpr.blink || 0));
       for (const k of VRM_13_PRESETS) {
-        const tgt = k === 'blink' ? blinkWave : (targetExpr[k] || 0);
-        engine.exprWeights[k] += (tgt - engine.exprWeights[k]) * Math.min(1, dt * 8.0);
+        if (k === 'blink') {
+          engine.exprWeights.blink = Math.min(1, baseBlink + (1 - baseBlink) * blinkWave);
+        } else {
+          const tgt = targetExpr[k] || 0;
+          engine.exprWeights[k] += (tgt - engine.exprWeights[k]) * smoothAlpha;
+        }
       }
 
       // 5. Measure relative hand height vs hips (cm) from current world matrices
@@ -1835,6 +1900,16 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
           }
           try { em.setValue(k, val); } catch (_) {}
         }
+        if (engine.exprMixer && currentRig.vrm.humanoid?.getNormalizedBoneNode) {
+          const g = engine.exprMixer.gaze;
+          for (const eyeName of ['leftEye', 'rightEye']) {
+            const eyeNode = currentRig.vrm.humanoid.getNormalizedBoneNode(eyeName);
+            if (eyeNode?.rotation) {
+              eyeNode.rotation.y = g.yaw;
+              eyeNode.rotation.x = g.pitch;
+            }
+          }
+        }
         return;
       }
       if (currentRig.type === 'procedural' && currentRig.face) {
@@ -1842,6 +1917,13 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
         const eyeScaleY = Math.max(0.08, 1 - w.blink * 0.92 - w.happy * 0.28 + w.surprised * 0.18);
         f.leftEyeGroup.scale.set(1, eyeScaleY, 1);
         f.rightEyeGroup.scale.set(1, eyeScaleY, 1);
+        if (engine.exprMixer) {
+          const g = engine.exprMixer.gaze;
+          f.leftEyeGroup.rotation.y = g.yaw * 2.0;
+          f.rightEyeGroup.rotation.y = g.yaw * 2.0;
+          f.leftEyeGroup.rotation.x = g.pitch * 2.0;
+          f.rightEyeGroup.rotation.x = g.pitch * 2.0;
+        }
 
         const browLift = w.surprised * 0.015 - w.angry * 0.008 - w.sad * 0.004;
         const browTilt = w.angry * 0.28 - w.sad * 0.26;
