@@ -1,0 +1,429 @@
+[
+  {
+    "name": "raise_arm",
+    "description": "举起左手、右手或双手。挥手、放下、开关灯时不要调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "left左手 right右手 both双手"
+        },
+        "height": {
+          "type": "string",
+          "enum": [
+            "mid",
+            "high"
+          ],
+          "description": "mid胸前或一半 high头顶。没说高度就省略"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别))(?!.*(挥|招|摆|放下|放回|取消|灯|不用举|停止|结束|收手)).*(抬|举)"
+    ]
+  },
+  {
+    "name": "wave",
+    "description": "挥动左手、右手或双手打招呼。举手、放下时不要调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "left左手 right右手 both双手"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别)).*(挥|招手|招招|摆)"
+    ]
+  },
+  {
+    "name": "release_pose",
+    "description": "放下手臂，停止动作，回到休息姿势。",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别)).*(放下|放回|下垂|原位|站姿|收手|休息|停住|停了|取消举手|不用举|放松站)",
+      "别举着"
+    ]
+  },
+  {
+    "name": "set_lamp",
+    "description": "打开或关闭客厅灯。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "on打开 off关闭"
+        }
+      },
+      "required": [
+        "power"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别))(?!.*(关|熄|暗)).*(开灯|打开|点亮|亮起来|开一下.*灯)",
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别))(?!.*(开灯|打开|点亮|开一下)).*(关灯|关上|关掉|关闭|熄掉|暗下来|关一下.*灯)",
+      "关掉别亮着"
+    ]
+  },
+  {
+    "name": "nod_head",
+    "description": "点头表示同意、理解或打招呼。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "times": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "description": "点头次数，没说就省略"
+        }
+      },
+      "required": []
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别|摇头)).*(点头|点一下头|点点头)"
+    ]
+  },
+  {
+    "name": "shake_head",
+    "description": "摇头表示不同意、拒绝或不知道。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "times": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "description": "摇头次数，没说就省略"
+        }
+      },
+      "required": []
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别|点头)).*(摇头|摇一下头|摇摇头)"
+    ]
+  },
+  {
+    "name": "bow",
+    "description": "鞠躬致谢或问好。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "depth": {
+          "type": "string",
+          "enum": [
+            "light",
+            "deep"
+          ],
+          "description": "light轻鞠躬 deep深鞠躬"
+        }
+      },
+      "required": []
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别)).*(鞠躬|弯腰行礼)"
+    ]
+  },
+  {
+    "name": "turn_body",
+    "description": "转身向左、向右或向后转。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "back"
+          ],
+          "description": "left左 right右 back后"
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|心情|换成|改成|她说|他说|别)).*(转身|转过身|往左转|往右转|向后转)"
+    ]
+  },
+  {
+    "name": "set_expression",
+    "description": "切换角色面部情绪表情。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "mood": {
+          "type": "string",
+          "enum": [
+            "happy",
+            "sad",
+            "angry",
+            "surprised",
+            "neutral"
+          ],
+          "description": "表情名称"
+        }
+      },
+      "required": [
+        "mood"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|换成|改成|她说|他说|别)).*(笑一个|开心点|微笑|难过|生气|惊讶|恢复表情|面无表情)"
+    ]
+  },
+  {
+    "name": "set_bedroom_lamp",
+    "description": "打开或关闭卧室灯。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "on打开 off关闭"
+        }
+      },
+      "required": [
+        "power"
+      ]
+    },
+    "triggers": [
+      "^(?!.*(不要|不许|刚才|然后|如果|再|并|换成|改成|她说|他说|别)).*卧室.*(灯)"
+    ]
+  },
+  {
+    "name": "beckon",
+    "description": "招手示意对方过来。与普通打招呼挥手不同。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "left左手 right右手"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    }
+  },
+  {
+    "name": "goodbye_wave",
+    "description": "告别说再见时挥手。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "哪只手"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    }
+  },
+  {
+    "name": "set_desk_lamp",
+    "description": "打开或关闭书桌台灯。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "on打开 off关闭"
+        }
+      },
+      "required": [
+        "power"
+      ]
+    }
+  },
+  {
+    "name": "set_lamp_brightness",
+    "description": "调节客厅灯亮度百分比。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "low",
+            "mid",
+            "high"
+          ],
+          "description": "亮度档位"
+        }
+      },
+      "required": [
+        "level"
+      ]
+    }
+  },
+  {
+    "name": "set_volume",
+    "description": "调高、调低或静音音量。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "mute"
+          ],
+          "description": "音量操作"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "look_at",
+    "description": "转头看向左、右、上、下或前方。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "up",
+            "down",
+            "front"
+          ],
+          "description": "方向"
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    }
+  },
+  {
+    "name": "clap",
+    "description": "双手鼓掌表示赞赏。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "times": {
+          "type": "integer",
+          "enum": [
+            2,
+            3,
+            5
+          ],
+          "description": "鼓掌次数"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "stretch",
+    "description": "伸懒腰放松身体。",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "switch_idle",
+    "description": "切换待机姿态风格。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "enum": [
+            "relaxed",
+            "alert",
+            "tired"
+          ],
+          "description": "待机风格"
+        }
+      },
+      "required": [
+        "style"
+      ]
+    }
+  },
+  {
+    "name": "set_ac",
+    "description": "打开或关闭空调。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "on打开 off关闭"
+        }
+      },
+      "required": [
+        "power"
+      ]
+    }
+  }
+]

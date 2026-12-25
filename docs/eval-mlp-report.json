@@ -1,0 +1,288 @@
+{
+  "at": "2026-12-24T11:09:02.152Z",
+  "elapsedMs": 490058,
+  "seeds": [
+    13,
+    42,
+    99
+  ],
+  "bodyScaling": [
+    {
+      "label": "D0_40seq_1x",
+      "seqCount": 40,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 28080,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7102,
+      "valTop1Std": 0.0123,
+      "valTop3Mean": 0.9205,
+      "valPplMean": 2.6928,
+      "valPplStd": 0.1094,
+      "trainMsMean": 1120.3333,
+      "inferUsMean": 36.07
+    },
+    {
+      "label": "D1_200seq_1x",
+      "seqCount": 200,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 28080,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7159,
+      "valTop1Std": 0.0072,
+      "valTop3Mean": 0.9432,
+      "valPplMean": 2.295,
+      "valPplStd": 0.0471,
+      "trainMsMean": 6923.3333,
+      "inferUsMean": 21.4033
+    },
+    {
+      "label": "D2_1000seq_1x",
+      "seqCount": 1000,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 28080,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7126,
+      "valTop1Std": 0.0018,
+      "valTop3Mean": 0.9451,
+      "valPplMean": 2.1529,
+      "valPplStd": 0.0211,
+      "trainMsMean": 15300.3333,
+      "inferUsMean": 20.4433
+    }
+  ],
+  "bodyCapacity": [
+    {
+      "label": "D2_1000seq_1x",
+      "seqCount": 1000,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 28080,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7126,
+      "valTop1Std": 0.0018,
+      "valTop3Mean": 0.9451,
+      "valPplMean": 2.1529,
+      "valPplStd": 0.0211,
+      "trainMsMean": 15300.3333,
+      "inferUsMean": 20.4433
+    },
+    {
+      "label": "D2_1000seq_2x",
+      "seqCount": 1000,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 384,
+      "outDim": 48,
+      "paramCount": 56112,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7096,
+      "valTop1Std": 0.009,
+      "valTop3Mean": 0.9463,
+      "valPplMean": 2.1612,
+      "valPplStd": 0.0223,
+      "trainMsMean": 29333.3333,
+      "inferUsMean": 40.6167
+    },
+    {
+      "label": "D2_1000seq_4x",
+      "seqCount": 1000,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 768,
+      "outDim": 48,
+      "paramCount": 112176,
+      "order4Mode": false,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.7048,
+      "valTop1Std": 0.0071,
+      "valTop3Mean": 0.9454,
+      "valPplMean": 2.17,
+      "valPplStd": 0.0093,
+      "trainMsMean": 53192.3333,
+      "inferUsMean": 81.2467
+    }
+  ],
+  "historyAblation": [
+    {
+      "label": "Order4_hist2_192",
+      "seqCount": 1000,
+      "historyLen": 2,
+      "inDim": 97,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 28080,
+      "order4Mode": true,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.2855,
+      "valTop1Std": 0.0084,
+      "valTop3Mean": 0.7047,
+      "valPplMean": 5.2683,
+      "valPplStd": 0.0343,
+      "trainMsMean": 14828.6667,
+      "inferUsMean": 20.5467
+    },
+    {
+      "label": "Order4_hist4_192",
+      "seqCount": 1000,
+      "historyLen": 4,
+      "inDim": 193,
+      "hiddenDim": 192,
+      "outDim": 48,
+      "paramCount": 46512,
+      "order4Mode": true,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.5668,
+      "valTop1Std": 0.007,
+      "valTop3Mean": 0.9822,
+      "valPplMean": 2.7008,
+      "valPplStd": 0.0216,
+      "trainMsMean": 32787.6667,
+      "inferUsMean": 33.1967
+    }
+  ],
+  "skillScaling": [
+    {
+      "label": "D0_4cls_48h",
+      "seqCount": 40,
+      "numClasses": 4,
+      "inDim": 150,
+      "hiddenDim": 48,
+      "paramCount": 7444,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.9584,
+      "valTop1Std": 0.0148,
+      "valPplMean": 1.2553,
+      "valPplStd": 0.1235,
+      "trainMsMean": 50.3333,
+      "inferUsMean": 5.74
+    },
+    {
+      "label": "D1_12cls_48h",
+      "seqCount": 120,
+      "numClasses": 12,
+      "inDim": 150,
+      "hiddenDim": 48,
+      "paramCount": 7836,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.9745,
+      "valTop1Std": 0.0087,
+      "valPplMean": 1.2246,
+      "valPplStd": 0.0734,
+      "trainMsMean": 310.3333,
+      "inferUsMean": 5.7533
+    },
+    {
+      "label": "D2_24cls_48h",
+      "seqCount": 200,
+      "numClasses": 24,
+      "inDim": 150,
+      "hiddenDim": 48,
+      "paramCount": 8424,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.9674,
+      "valTop1Std": 0.0044,
+      "valPplMean": 1.3208,
+      "valPplStd": 0.0562,
+      "trainMsMean": 1313,
+      "inferUsMean": 6.3033
+    },
+    {
+      "label": "D2_24cls_96h",
+      "seqCount": 200,
+      "numClasses": 24,
+      "inDim": 150,
+      "hiddenDim": 96,
+      "paramCount": 16824,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.9674,
+      "valTop1Std": 0.0044,
+      "valPplMean": 1.3234,
+      "valPplStd": 0.0483,
+      "trainMsMean": 2307.6667,
+      "inferUsMean": 12.34
+    },
+    {
+      "label": "D2_24cls_192h",
+      "seqCount": 200,
+      "numClasses": 24,
+      "inDim": 150,
+      "hiddenDim": 192,
+      "paramCount": 33624,
+      "seeds": [
+        13,
+        42,
+        99
+      ],
+      "valTop1Mean": 0.9674,
+      "valTop1Std": 0.0044,
+      "valPplMean": 1.3271,
+      "valPplStd": 0.0505,
+      "trainMsMean": 4239,
+      "inferUsMean": 24.2133
+    }
+  ]
+}

@@ -1,0 +1,383 @@
+{
+  "at": "2026-12-24T11:01:11.364Z",
+  "elapsedMs": 2533,
+  "baseCodeCount": 48,
+  "sampleRateHz": 20,
+  "scenarios": [
+    {
+      "name": "1_fast_combo",
+      "durationSec": 30,
+      "totalFrames": 600,
+      "weightsMode": "real",
+      "assetMode": "real",
+      "eventsTriggered": 24,
+      "metrics": {
+        "fallbackCount": 0,
+        "fallbackRate": 0,
+        "groundedFrames": 599,
+        "groundedRatio": 0.9983,
+        "seamCount": 30,
+        "seamAngVelP50": 2.9964,
+        "seamAngVelP95": 6.169,
+        "seamAngVelMax": 6.1736,
+        "overallAngVelP95": 3.9238,
+        "footSlipMeanCmPerSec": 2.413,
+        "footSlipP95CmPerSec": 7.692,
+        "footSlipMaxCmPerSec": 16.984,
+        "solverRoundsMean": 3.803,
+        "solverRoundsMax": 4,
+        "recoveryRoundsMean": 0,
+        "frameTimeP50Ms": 0.1757,
+        "frameTimeP95Ms": 0.4227,
+        "frameTimeMaxMs": 2.6762,
+        "uniqueTokens": 8,
+        "tokenCoverage": 0.1667,
+        "tokenEntropyBits": 2.9736,
+        "tokenEntropyNorm": 0.5324,
+        "uniqueBaseStates": 1,
+        "topTokens": [
+          {
+            "tok": 0,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 3,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 4,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 5,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 6,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 7,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 8,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 9,
+            "count": 40,
+            "ratio": 0.0667
+          }
+        ]
+      }
+    },
+    {
+      "name": "2_upper_lower_parallel",
+      "durationSec": 60,
+      "totalFrames": 1200,
+      "weightsMode": "real",
+      "assetMode": "real",
+      "eventsTriggered": 20,
+      "metrics": {
+        "fallbackCount": 0,
+        "fallbackRate": 0,
+        "groundedFrames": 1199,
+        "groundedRatio": 0.9992,
+        "seamCount": 43,
+        "seamAngVelP50": 3.0235,
+        "seamAngVelP95": 6.4188,
+        "seamAngVelMax": 6.4596,
+        "overallAngVelP95": 4.3139,
+        "footSlipMeanCmPerSec": 2.445,
+        "footSlipP95CmPerSec": 8.5347,
+        "footSlipMaxCmPerSec": 22.649,
+        "solverRoundsMean": 3.633,
+        "solverRoundsMax": 4,
+        "recoveryRoundsMean": 0,
+        "frameTimeP50Ms": 0.1342,
+        "frameTimeP95Ms": 0.2838,
+        "frameTimeMaxMs": 2.4352,
+        "uniqueTokens": 15,
+        "tokenCoverage": 0.3125,
+        "tokenEntropyBits": 3.9069,
+        "tokenEntropyNorm": 0.6995,
+        "uniqueBaseStates": 1,
+        "topTokens": [
+          {
+            "tok": 0,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 3,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 4,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 5,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 6,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 7,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 8,
+            "count": 80,
+            "ratio": 0.0667
+          },
+          {
+            "tok": 9,
+            "count": 80,
+            "ratio": 0.0667
+          }
+        ]
+      }
+    },
+    {
+      "name": "3_extreme_tempo",
+      "durationSec": 45,
+      "totalFrames": 900,
+      "weightsMode": "real",
+      "assetMode": "real",
+      "eventsTriggered": 12,
+      "metrics": {
+        "fallbackCount": 0,
+        "fallbackRate": 0,
+        "groundedFrames": 899,
+        "groundedRatio": 0.9989,
+        "seamCount": 28,
+        "seamAngVelP50": 1.9713,
+        "seamAngVelP95": 5.0476,
+        "seamAngVelMax": 5.2913,
+        "overallAngVelP95": 3.7996,
+        "footSlipMeanCmPerSec": 2.611,
+        "footSlipP95CmPerSec": 8.4244,
+        "footSlipMaxCmPerSec": 20.913,
+        "solverRoundsMean": 3.713,
+        "solverRoundsMax": 4,
+        "recoveryRoundsMean": 0,
+        "frameTimeP50Ms": 0.1389,
+        "frameTimeP95Ms": 0.3087,
+        "frameTimeMaxMs": 1.0757,
+        "uniqueTokens": 12,
+        "tokenCoverage": 0.25,
+        "tokenEntropyBits": 3.5363,
+        "tokenEntropyNorm": 0.6332,
+        "uniqueBaseStates": 4,
+        "topTokens": [
+          {
+            "tok": 0,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 3,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 4,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 5,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 6,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 7,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 8,
+            "count": 80,
+            "ratio": 0.0889
+          },
+          {
+            "tok": 9,
+            "count": 80,
+            "ratio": 0.0889
+          }
+        ]
+      }
+    },
+    {
+      "name": "4_ten_min_roam",
+      "durationSec": 600,
+      "totalFrames": 12000,
+      "weightsMode": "real",
+      "assetMode": "real",
+      "eventsTriggered": 0,
+      "metrics": {
+        "fallbackCount": 0,
+        "fallbackRate": 0,
+        "groundedFrames": 11999,
+        "groundedRatio": 0.9999,
+        "seamCount": 149,
+        "seamAngVelP50": 3.4767,
+        "seamAngVelP95": 7.9359,
+        "seamAngVelMax": 8.1243,
+        "overallAngVelP95": 2.8067,
+        "footSlipMeanCmPerSec": 5.288,
+        "footSlipP95CmPerSec": 28.4921,
+        "footSlipMaxCmPerSec": 84.22,
+        "solverRoundsMean": 3.803,
+        "solverRoundsMax": 4,
+        "recoveryRoundsMean": 0,
+        "frameTimeP50Ms": 0.1342,
+        "frameTimeP95Ms": 0.2624,
+        "frameTimeMaxMs": 0.7112,
+        "uniqueTokens": 47,
+        "tokenCoverage": 0.9792,
+        "tokenEntropyBits": 5.4751,
+        "tokenEntropyNorm": 0.9803,
+        "uniqueBaseStates": 15,
+        "topTokens": [
+          {
+            "tok": 0,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 3,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 4,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 5,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 6,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 7,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 9,
+            "count": 320,
+            "ratio": 0.0267
+          },
+          {
+            "tok": 10,
+            "count": 320,
+            "ratio": 0.0267
+          }
+        ]
+      }
+    },
+    {
+      "name": "5_abrupt_preemption",
+      "durationSec": 30,
+      "totalFrames": 600,
+      "weightsMode": "real",
+      "assetMode": "real",
+      "eventsTriggered": 30,
+      "metrics": {
+        "fallbackCount": 0,
+        "fallbackRate": 0,
+        "groundedFrames": 599,
+        "groundedRatio": 0.9983,
+        "seamCount": 36,
+        "seamAngVelP50": 1.4732,
+        "seamAngVelP95": 6.1184,
+        "seamAngVelMax": 6.1603,
+        "overallAngVelP95": 3.2063,
+        "footSlipMeanCmPerSec": 2.413,
+        "footSlipP95CmPerSec": 7.692,
+        "footSlipMaxCmPerSec": 16.984,
+        "solverRoundsMean": 3.803,
+        "solverRoundsMax": 4,
+        "recoveryRoundsMean": 0,
+        "frameTimeP50Ms": 0.1413,
+        "frameTimeP95Ms": 0.2208,
+        "frameTimeMaxMs": 0.6079,
+        "uniqueTokens": 8,
+        "tokenCoverage": 0.1667,
+        "tokenEntropyBits": 2.9736,
+        "tokenEntropyNorm": 0.5324,
+        "uniqueBaseStates": 1,
+        "topTokens": [
+          {
+            "tok": 0,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 3,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 4,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 5,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 6,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 7,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 8,
+            "count": 80,
+            "ratio": 0.1333
+          },
+          {
+            "tok": 9,
+            "count": 40,
+            "ratio": 0.0667
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+[
+  {
+    "name": "raise_arm",
+    "description": "举起左手、右手或双手。挥手、放下、开关灯时不要调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "left左手 right右手 both双手"
+        },
+        "height": {
+          "type": "string",
+          "enum": [
+            "mid",
+            "high"
+          ],
+          "description": "mid胸前或一半 high头顶。没说高度就省略"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    }
+  },
+  {
+    "name": "wave",
+    "description": "挥动左手、右手或双手打招呼。举手、放下时不要调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "both"
+          ],
+          "description": "left左手 right右手 both双手"
+        }
+      },
+      "required": [
+        "side"
+      ]
+    }
+  },
+  {
+    "name": "release_pose",
+    "description": "放下手臂，停止动作，回到休息姿势。",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "set_lamp",
+    "description": "打开或关闭客厅灯。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "on打开 off关闭"
+        }
+      },
+      "required": [
+        "power"
+      ]
+    }
+  }
+]

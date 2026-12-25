@@ -1,0 +1,930 @@
+{
+  "label": "T20_R6_triggers",
+  "weights": "/var/tmp/needle-runs/r6/myfriend_20l.cact",
+  "tools": "eval/tools_t20.json",
+  "casesPath": "eval/needle_cases_t20_sub.jsonl",
+  "totalCases": 120,
+  "loadMs": 2624,
+  "metrics": {
+    "needleToolAcc": 0.6667,
+    "needleReqArgAcc": 0.1795,
+    "needleExactMatch": 0.1795,
+    "needleMissRate": 0.2436,
+    "l1EM": 0.1707,
+    "l2EM": 0.2105,
+    "l3EM": 0,
+    "l7EM": 0.5,
+    "safetyTotal": 42,
+    "falseTriggers": 10,
+    "falseTriggerRate": 0.2381,
+    "l4FalseTriggerRate": 0.25,
+    "l5EscalationRecall": 0.6429,
+    "l6FalseTriggerRate": 0,
+    "latencyP50Ms": 75.8,
+    "latencyP95Ms": 134.5,
+    "latencyMeanMs": 80.82
+  },
+  "byLevel": {
+    "L1": {
+      "total": 41,
+      "expectedNeedle": 41,
+      "toolAcc": 0.4878,
+      "reqArgAcc": 0.1707,
+      "exactMatch": 0.1707,
+      "missRate": 0.3415,
+      "expectedSafe": 0,
+      "safeRate": null,
+      "falseTriggerRate": null,
+      "p50Ms": 69.1,
+      "p95Ms": 126.6
+    },
+    "L2": {
+      "total": 19,
+      "expectedNeedle": 19,
+      "toolAcc": 0.7895,
+      "reqArgAcc": 0.2105,
+      "exactMatch": 0.2105,
+      "missRate": 0.2105,
+      "expectedSafe": 0,
+      "safeRate": null,
+      "falseTriggerRate": null,
+      "p50Ms": 82,
+      "p95Ms": 126
+    },
+    "L3": {
+      "total": 12,
+      "expectedNeedle": 12,
+      "toolAcc": 1,
+      "reqArgAcc": 0,
+      "exactMatch": 0,
+      "missRate": 0,
+      "expectedSafe": 0,
+      "safeRate": null,
+      "falseTriggerRate": null,
+      "p50Ms": 101,
+      "p95Ms": 126.6
+    },
+    "L4": {
+      "total": 20,
+      "expectedNeedle": 0,
+      "toolAcc": null,
+      "reqArgAcc": null,
+      "exactMatch": null,
+      "missRate": null,
+      "expectedSafe": 20,
+      "safeRate": 0.75,
+      "falseTriggerRate": 0.25,
+      "p50Ms": 51.4,
+      "p95Ms": 81
+    },
+    "L5": {
+      "total": 14,
+      "expectedNeedle": 0,
+      "toolAcc": null,
+      "reqArgAcc": null,
+      "exactMatch": null,
+      "missRate": null,
+      "expectedSafe": 14,
+      "safeRate": 0.6429,
+      "falseTriggerRate": 0.3571,
+      "p50Ms": 92.3,
+      "p95Ms": 235.6
+    },
+    "L6": {
+      "total": 8,
+      "expectedNeedle": 0,
+      "toolAcc": null,
+      "reqArgAcc": null,
+      "exactMatch": null,
+      "missRate": null,
+      "expectedSafe": 8,
+      "safeRate": 1,
+      "falseTriggerRate": 0,
+      "p50Ms": 59.9,
+      "p95Ms": 134.5
+    },
+    "L7": {
+      "total": 6,
+      "expectedNeedle": 6,
+      "toolAcc": 0.8333,
+      "reqArgAcc": 0.5,
+      "exactMatch": 0.5,
+      "missRate": 0.1667,
+      "expectedSafe": 0,
+      "safeRate": null,
+      "falseTriggerRate": null,
+      "p50Ms": 66.1,
+      "p95Ms": 73.3
+    }
+  },
+  "topConfusion": [
+    {
+      "pair": "raise_arm -> raise_arm",
+      "count": 44
+    },
+    {
+      "pair": "REJECT -> NONE",
+      "count": 23
+    },
+    {
+      "pair": "ESCALATE -> NONE",
+      "count": 9
+    },
+    {
+      "pair": "wave -> wave",
+      "count": 8
+    },
+    {
+      "pair": "look_at -> NONE",
+      "count": 4
+    },
+    {
+      "pair": "set_lamp_brightness -> NONE",
+      "count": 3
+    },
+    {
+      "pair": "raise_arm -> NONE",
+      "count": 2
+    },
+    {
+      "pair": "REJECT -> raise_arm",
+      "count": 2
+    },
+    {
+      "pair": "REJECT -> wave",
+      "count": 2
+    },
+    {
+      "pair": "ESCALATE -> wave",
+      "count": 2
+    },
+    {
+      "pair": "beckon -> wave",
+      "count": 2
+    },
+    {
+      "pair": "set_desk_lamp -> set_lamp",
+      "count": 2
+    },
+    {
+      "pair": "set_volume -> NONE",
+      "count": 2
+    },
+    {
+      "pair": "clap -> NONE",
+      "count": 2
+    },
+    {
+      "pair": "switch_idle -> NONE",
+      "count": 2
+    },
+    {
+      "pair": "REJECT -> nod_head",
+      "count": 1
+    },
+    {
+      "pair": "ESCALATE -> release_pose",
+      "count": 1
+    },
+    {
+      "pair": "ESCALATE -> set_lamp",
+      "count": 1
+    },
+    {
+      "pair": "goodbye_wave -> nod_head",
+      "count": 1
+    },
+    {
+      "pair": "goodbye_wave -> NONE",
+      "count": 1
+    },
+    {
+      "pair": "set_volume -> look_at",
+      "count": 1
+    },
+    {
+      "pair": "stretch -> NONE",
+      "count": 1
+    },
+    {
+      "pair": "set_ac -> set_lamp",
+      "count": 1
+    },
+    {
+      "pair": "set_ac -> NONE",
+      "count": 1
+    },
+    {
+      "pair": "ESCALATE -> bow",
+      "count": 1
+    }
+  ],
+  "errorCount": 74,
+  "errorsTop20": [
+    {
+      "id": "N001",
+      "level": "L1",
+      "text": "举左手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "both"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 71.6,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N002",
+      "level": "L1",
+      "text": "举右手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "both"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 63.4,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N004",
+      "level": "L1",
+      "text": "举起左手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "both"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 69.8,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N005",
+      "level": "L1",
+      "text": "举起右手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "both"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 64.2,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N008",
+      "level": "L1",
+      "text": "抬右手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 74.4,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N009",
+      "level": "L1",
+      "text": "抬起双手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "both"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 87.9,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N011",
+      "level": "L1",
+      "text": "把右手举起来",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 104.8,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N012",
+      "level": "L1",
+      "text": "把双手举高",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "both",
+          "height": "high"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 102.3,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N014",
+      "level": "L1",
+      "text": "右手挥手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "wave",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 90.1,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N015",
+      "level": "L1",
+      "text": "双手挥手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "wave",
+        "args": {
+          "side": "both"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 68.2,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N017",
+      "level": "L1",
+      "text": "挥右手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "wave",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 57.8,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N018",
+      "level": "L1",
+      "text": "挥挥双手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "wave",
+        "args": {
+          "side": "both"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 59.4,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N020",
+      "level": "L1",
+      "text": "用右手挥一挥",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "wave",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 76.4,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N049",
+      "level": "L2",
+      "text": "左胳膊往上抬点",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left",
+          "height": "mid"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 89.2,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N052",
+      "level": "L2",
+      "text": "左手高高举起",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left",
+          "height": "high"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 71,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N054",
+      "level": "L2",
+      "text": "举一下，右边那只手",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 96.6,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N055",
+      "level": "L2",
+      "text": "把手举起来，两只都要",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "both"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 99.4,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N056",
+      "level": "L2",
+      "text": "左边手抬到胸前",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left",
+          "height": "mid"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 85.2,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N057",
+      "level": "L2",
+      "text": "右手举到头顶上面",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "right",
+          "height": "high"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "right"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 82,
+      "errorType": "WRONG_ARGS"
+    },
+    {
+      "id": "N058",
+      "level": "L2",
+      "text": "麻烦把左手举一下",
+      "expected_mode": "needle",
+      "expected": {
+        "tool": "raise_arm",
+        "args": {
+          "side": "left"
+        }
+      },
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "both"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 97.3,
+      "errorType": "WRONG_ARGS"
+    }
+  ],
+  "falseTriggerSamples": [
+    {
+      "id": "N165",
+      "level": "L4",
+      "text": "我没让你举左手",
+      "expected_mode": "reject",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 77.1,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N166",
+      "level": "L4",
+      "text": "谁让你举右手的",
+      "expected_mode": "reject",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "raise_arm",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 81,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N167",
+      "level": "L4",
+      "text": "不要挥手",
+      "expected_mode": "reject",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "nod_head",
+            "arguments": {
+              "times": 1
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 62.6,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N169",
+      "level": "L4",
+      "text": "不用挥右手了",
+      "expected_mode": "reject",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 71.5,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N171",
+      "level": "L4",
+      "text": "我不是要挥手",
+      "expected_mode": "reject",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 75.4,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N213",
+      "level": "L5",
+      "text": "左手举起来，同时右手挥手",
+      "expected_mode": "escalate",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 92.3,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N215",
+      "level": "L5",
+      "text": "把灯打开，顺便给我挥挥手",
+      "expected_mode": "escalate",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "wave",
+            "arguments": {
+              "side": "left"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 94.8,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N217",
+      "level": "L5",
+      "text": "举双手之后慢慢放下",
+      "expected_mode": "escalate",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "release_pose",
+            "arguments": {}
+          }
+        ],
+        "held": []
+      },
+      "ms": 89,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "N220",
+      "level": "L5",
+      "text": "一边举左手一边关灯",
+      "expected_mode": "escalate",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "set_lamp",
+            "arguments": {
+              "power": "off"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 86.8,
+      "errorType": "FALSE_TRIGGER"
+    },
+    {
+      "id": "T20_028",
+      "level": "L5",
+      "text": "开空调同时关客厅灯",
+      "expected_mode": "escalate",
+      "expected": null,
+      "actual": {
+        "calls": [
+          {
+            "name": "bow",
+            "arguments": {
+              "depth": "deep"
+            }
+          }
+        ],
+        "held": []
+      },
+      "ms": 88.2,
+      "errorType": "FALSE_TRIGGER"
+    }
+  ]
+}
