@@ -22,6 +22,11 @@ import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
 import { formatProprioception } from '../semantic/proprioception.mjs';
 import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tts/edge_tts_adapter.mjs';
+import { ActorRegistry } from '../agency/actor_registry.mjs';
+import { loadAgencyConfig, loadRoutesConfig } from '../agency/config.mjs';
+import { JobDispatcher } from '../agency/dispatcher.mjs';
+import { ResourcePoolManager } from '../agency/pools.mjs';
+import { OrderedRouter } from '../agency/router.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
@@ -50,6 +55,26 @@ export class AvatarGateway {
     this.slot0History = [];
     this.server = null;
     this.stageSession = new StageSessionManager({ gateway: this });
+
+    // Agency 资源池、多版本花名册与有序路由器（默认自动从配置文件/内置默认值初始化）
+    const agencyCfg = loadAgencyConfig();
+    const routesCfg = loadRoutesConfig();
+    this.agencyConfig = agencyCfg.config;
+    this.poolManager = new ResourcePoolManager(agencyCfg.config.pools);
+    this.actorRegistry = new ActorRegistry({
+      actorsRoot: agencyCfg.actorsRoot,
+      allowCustomCode: agencyCfg.config.security.allow_custom_code,
+    });
+    this.actorRegistry.scan();
+    this.router = new OrderedRouter({
+      routesConfig: routesCfg.routes,
+      poolManager: this.poolManager,
+    });
+    this.dispatcher = new JobDispatcher({
+      actorRegistry: this.actorRegistry,
+      poolManager: this.poolManager,
+      router: this.router,
+    });
   }
 
   async #ensureLlmReady() {
@@ -608,6 +633,48 @@ export class AvatarGateway {
           }));
           return;
         }
+        if (req.method === 'GET' && pathname === '/api/actors') {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, actors: this.actorRegistry.list() }));
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/pools') {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, pools: this.poolManager.snapshot() }));
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/jobs') {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, jobs: this.dispatcher.listJobs() }));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/jobs') {
+          const body = await readJsonBody(req);
+          const result = await this.dispatcher.createJob(body);
+          res.writeHead(result.status ?? (result.ok ? 201 : 400));
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'POST' && pathname.startsWith('/api/jobs/') && pathname.endsWith('/heartbeat')) {
+          const jobId = pathname.slice('/api/jobs/'.length, -'/heartbeat'.length);
+          const result = this.dispatcher.heartbeatJob(jobId);
+          res.writeHead(result.ok ? 200 : 404);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'DELETE' && pathname.startsWith('/api/jobs/')) {
+          const jobId = pathname.slice('/api/jobs/'.length);
+          const result = await this.dispatcher.releaseJob(jobId, 'caller_destroy');
+          res.writeHead(result.status ?? (result.ok ? 200 : 404));
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/route/explain') {
+          const body = await readJsonBody(req);
+          res.writeHead(200);
+          res.end(JSON.stringify(this.router.explain(body)));
+          return;
+        }
         if (req.method === 'GET' && pathname === '/api/actor') {
           res.writeHead(200);
           res.end(JSON.stringify(this.getActorProfile()));
@@ -827,10 +894,12 @@ export class AvatarGateway {
 
   close() {
     this.lifecycle.release();
+    const closingDispatcher = this.dispatcher?.shutdown ? this.dispatcher.shutdown() : Promise.resolve();
     const closingNeedle = this.needleClient?.close ? this.needleClient.close() : Promise.resolve();
     const closingTTS = this.ttsAdapter?.close ? this.ttsAdapter.close() : Promise.resolve();
-    if (!this.server) return Promise.all([closingNeedle, closingTTS]).then(() => undefined);
+    if (!this.server) return Promise.all([closingDispatcher, closingNeedle, closingTTS]).then(() => undefined);
     return Promise.all([
+      closingDispatcher,
       closingNeedle,
       closingTTS,
       new Promise((resolve) => this.server.close(() => resolve())),
