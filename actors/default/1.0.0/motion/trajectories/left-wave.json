@@ -1,0 +1,17 @@
+{
+  "sampleRateHz": 20,
+  "boneCount": 53,
+  "skeletonHash": "86a08bdbb765ec49",
+  "frameDim": 178,
+  "clipId": "left-挥手",
+  "frameCount": 40,
+  "startFrame": 0,
+  "endFrame": 39,
+  "boneMask": [
+    "leftShoulder",
+    "leftUpperArm",
+    "leftLowerArm",
+    "leftHand"
+  ],
+  "source": "myfriend-authored"
+}

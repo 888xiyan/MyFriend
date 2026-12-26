@@ -1,0 +1,39 @@
+{
+  "sampleRateHz": 20,
+  "boneCount": 53,
+  "skeletonHash": "86a08bdbb765ec49",
+  "frameDim": 178,
+  "source": "myfriend-authored",
+  "codes": {
+    "file": "codes.bin",
+    "codes": 48,
+    "frames": 80
+  },
+  "idle": {
+    "file": "idle.bin",
+    "meta": "idle.json",
+    "segments": 13
+  },
+  "clips": [
+    {
+      "id": "left-向上举过头部",
+      "file": "trajectories/left-raise.bin",
+      "meta": "trajectories/left-raise.json"
+    },
+    {
+      "id": "right-向上举过头部",
+      "file": "trajectories/right-raise.bin",
+      "meta": "trajectories/right-raise.json"
+    },
+    {
+      "id": "left-挥手",
+      "file": "trajectories/left-wave.bin",
+      "meta": "trajectories/left-wave.json"
+    },
+    {
+      "id": "right-挥手",
+      "file": "trajectories/right-wave.bin",
+      "meta": "trajectories/right-wave.json"
+    }
+  ]
+}

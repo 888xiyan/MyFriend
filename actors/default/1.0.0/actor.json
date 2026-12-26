@@ -5,7 +5,15 @@
   "display_name": "Default Companion",
   "skeleton_hash": "86a08bdbb765ec49",
   "sample_rate_hz": 20,
+  "profile": {
+    "gender": "女",
+    "personality": "温和、真诚、元气",
+    "bio": "MyFriend 默认自包含演员资产包，包含身份、灵魂、记忆、动作轨迹、决策权重与 IK 参数。"
+  },
   "assets": {
+    "avatar": "avatar.png",
+    "soul": "soul.md",
+    "memory": "memory.md",
     "vrm": "avatar.vrm",
     "motion_manifest": "motion/manifest.json",
     "decision_weights": "decision/",
