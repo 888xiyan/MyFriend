@@ -375,6 +375,10 @@
           <span>记忆 (memory.md)</span>
           <textarea id="mind-memory" rows="6" class="code-input" placeholder="记录角色的长期记忆、重要约定与偏好…"></textarea>
         </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:var(--text);font-size:13px;">
+          <input id="mind-allow-control" type="checkbox" style="width:16px;height:16px;accent-color:var(--primary);" />
+          <span>允许模型操控人物动作（底层提示词告知可用动作工具）</span>
+        </label>
         <div class="form-actions">
           <button class="btn primary" type="submit">保存灵魂与记忆</button>
           <button class="btn" id="btn-mind-cancel" type="button">取消</button>

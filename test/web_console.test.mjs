@@ -38,7 +38,7 @@ test('PATCH /api/pools/:pool/:id updates enabled and maxConcurrency dynamically'
   const srv = await gw.startServer({ host: '127.0.0.1', port: 0 });
   const port = srv.address().port;
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/pools/slow/qwen-4b-local`, {
+    const r = await fetch(`http://127.0.0.1:${port}/api/pools/slow/qwen-2b-sglang`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: false, maxConcurrency: 5, allowConcurrent: true }),
@@ -50,7 +50,7 @@ test('PATCH /api/pools/:pool/:id updates enabled and maxConcurrency dynamically'
     assert.equal(data.instance.maxConcurrency, 5);
 
     // Restore
-    await fetch(`http://127.0.0.1:${port}/api/pools/slow/qwen-4b-local`, {
+    await fetch(`http://127.0.0.1:${port}/api/pools/slow/qwen-2b-sglang`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: true, maxConcurrency: 2 }),
@@ -314,4 +314,19 @@ test('DELETE /api/pools/:pool/:id blocks when occupied and deletes when active i
   } finally {
     await gw.close();
   }
+});
+
+test('parseSGLangReply parses whitelisted [act:xx] and maps legacy gestures', async () => {
+  const { parseSGLangReply } = await import('../src_vrm/semantic/sglang_client.mjs');
+  const r1 = parseSGLangReply('[exp:excited][act:balloon_catch] 我来接住！');
+  assert.equal(r1.expression, 'excited');
+  assert.equal(r1.action, 'balloon_catch');
+  assert.equal(r1.reply, '我来接住！');
+
+  const r2 = parseSGLangReply('[exp:happy][act:illegal_hack] 你好');
+  assert.equal(r2.action, null);
+  assert.equal(r2.reply, '你好');
+
+  const r3 = parseSGLangReply('[exp:gentle][g:left_wave] 嗨！');
+  assert.equal(r3.action, 'wave_left');
 });

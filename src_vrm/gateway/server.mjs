@@ -23,6 +23,7 @@ import { createCommandEnvelope } from '../protocol/envelopes.mjs';
 import { resolveVRMResources } from '../protocol/body_adapter.mjs';
 import { compileNeedleCalls } from '../semantic/needle_compile.mjs';
 import { formatProprioception } from '../semantic/proprioception.mjs';
+import { callSGLangChat, probeSGLangHealth } from '../semantic/sglang_client.mjs';
 import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tts/edge_tts_adapter.mjs';
 import { ActorRegistry } from '../agency/actor_registry.mjs';
 import { loadAgencyConfig, loadRoutesConfig } from '../agency/config.mjs';
@@ -33,7 +34,7 @@ import { buildActorExportZip, getActorExportManifest } from '../agency/zip_expor
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
-import { StageSessionManager } from './stage_session.mjs';
+import { StageSessionManager, sampleSparseMotionPatch } from './stage_session.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WEB_DIR = resolve(REPO_ROOT, 'web');
@@ -160,11 +161,117 @@ export class AvatarGateway {
     return this.needleClient?.ready ? 'needle' : 'llm';
   }
 
-  /**
-   * 核心消息编排：
-   * - planner=needle：先走反射弧；空调用且 connectLlm 时升级本地模型
-   * - planner=llm：保持原来的 Slot 0 / Slot 1 链路
-   */
+  #resolveSlowSGLangInstance(actorEntry = null) {
+    const boundId = actorEntry?.manifest?.defaults?.bindings?.slow;
+    if (boundId) {
+      const bound = this.poolManager.getInstance('slow', boundId);
+      if (bound && bound.enabled && bound.type === 'openai-compat' && bound.url) return bound;
+    }
+    const candidates = this.poolManager.listInstances('slow');
+    return candidates.find((c) => c.enabled && c.type === 'openai-compat' && c.url) ?? null;
+  }
+
+  #buildActorSystemPrompt(actorEntry) {
+    const parts = [];
+    if (actorEntry?.manifest?.display_name) {
+      parts.push(`你的名字是：${actorEntry.manifest.display_name}`);
+    }
+    const p = actorEntry?.manifest?.profile;
+    if (p) {
+      const meta = [p.gender && `性别：${p.gender}`, p.personality && `性格：${p.personality}`, p.bio && `简介：${p.bio}`].filter(Boolean);
+      if (meta.length) parts.push(meta.join('；'));
+    }
+    if (actorEntry?.dir) {
+      const soulPath = join(actorEntry.dir, 'soul.md');
+      const memoryPath = join(actorEntry.dir, 'memory.md');
+      if (existsSync(soulPath)) parts.push(`【灵魂设定】\n${readFileSync(soulPath, 'utf8').trim()}`);
+      if (existsSync(memoryPath)) parts.push(`【长期记忆】\n${readFileSync(memoryPath, 'utf8').trim()}`);
+    }
+    parts.push('请用自然简短的中文回复，并在句首带一个表情标签，可选：[exp:neutral] [exp:happy] [exp:excited] [exp:gentle] [exp:shy] [exp:surprised] [exp:thinking] [exp:sad] [exp:worried] [exp:annoyed] [exp:sleepy] [exp:proud]。');
+    if (actorEntry?.manifest?.profile?.allow_control === true) {
+      parts.push(
+        '【动作工具权限已开启】你可以在回复中附加一个动作标签操控身体：' +
+        '[act:wave_right]（右臂挥手/打招呼）、[act:wave_left]（左臂挥手）、[act:raise_both]（双手举高欢呼）、[act:idle]（待机归位）、[act:balloon_catch]（跳跃摘气球）。' +
+        '需要做动作时请把标签放在句首，例如：[exp:happy][act:wave_right] 你好呀！',
+      );
+    }
+    return parts.join('\n\n');
+  }
+
+  async #handleSGLangMessage(text, { actorKey = null, scene = null, actorState = null } = {}) {
+    const actorEntry = actorKey ? this.actorRegistry.resolve(actorKey) : null;
+    const inst = this.#resolveSlowSGLangInstance(actorEntry);
+    if (!inst) {
+      return { ok: false, error: '未找到可用的 slow openai-compat 资源实例' };
+    }
+    const acq = await this.poolManager.acquire('slow', inst.id, { wait: true, timeoutMs: inst.timeoutMs });
+    if (!acq.ok) {
+      return { ok: false, error: `slow/${inst.id} 资源繁忙: ${acq.reason}` };
+    }
+    try {
+      const apiKey = this.poolManager.runtimeSecrets.get(`slow:${inst.id}`) ??
+        (inst.apiKeyEnv ? process.env[inst.apiKeyEnv] : null);
+      let systemPrompt = this.#buildActorSystemPrompt(actorEntry);
+      const ctx = this.#bodyContext(scene, actorState);
+      if (ctx) systemPrompt += `\n\n【当前状态】\n${ctx}`;
+
+      const result = await callSGLangChat({
+        baseUrl: inst.url,
+        model: inst.model || 'Qwen3.5-2B-FP8',
+        apiKey,
+        systemPrompt,
+        messages: this.history.slice(-8),
+        userText: text,
+        timeoutMs: inst.timeoutMs,
+      });
+
+      const allowControl = actorEntry?.manifest?.profile?.allow_control === true;
+      const effectiveAction = allowControl ? (result.action ?? null) : null;
+      let motionPatch = null;
+      if (effectiveAction && this.motionController && typeof this.motionController.step === 'function') {
+        const actionMap = {
+          wave_right: { key: 'right-挥手', mask: ['rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand'] },
+          wave_left: { key: 'left-挥手', mask: ['leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand'] },
+          raise_both: { key: 'right-向上举过头部', mask: ['leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand'] },
+        };
+        const mapped = actionMap[effectiveAction];
+        if (mapped) {
+          motionPatch = sampleSparseMotionPatch(this.motionController, mapped.key, mapped.mask, {
+            frameCount: 24,
+            includeRootPos: false,
+          });
+        }
+      }
+
+      this.motionController.setExpression?.(result.expression);
+      this.#pushTurn(text, result.reply);
+      acq.lease.release({ latencyMs: result.latencyMs });
+      return {
+        ok: true,
+        operation: effectiveAction ? 'command' : 'chat',
+        base: { switchBase: false, state: 'chat', intensity: 0.45, rest: false },
+        intents: [],
+        actions: effectiveAction ? [effectiveAction] : [],
+        action: effectiveAction,
+        motion: motionPatch,
+        expression: result.expression,
+        gesture: allowControl ? result.gesture : 'none',
+        allow_control: allowControl,
+        engagement: 'continuous',
+        reply: result.reply,
+        model: result.model,
+        slowInstance: inst.id,
+        latencyMs: result.latencyMs,
+        slot0Source: 'sglang',
+        slot1Called: true,
+      };
+    } catch (err) {
+      acq.lease.release({ error: err?.message ?? String(err) });
+      return { ok: false, error: err?.message ?? String(err), slot0Source: 'sglang', slowInstance: inst.id };
+    }
+  }
+
+  /** 核心消息编排 */
   async handleMessage(text, { interrupt = false, planner = null, connectLlm = true, scene = null, actorState = null } = {}) {
     const mode = planner === 'llm' || planner === 'needle' ? planner : this.#defaultPlanner();
     if (mode === 'needle') {
@@ -840,15 +947,25 @@ export class AvatarGateway {
           if (req.method === 'GET') {
             const soul = existsSync(soulPath) ? readFileSync(soulPath, 'utf8') : '';
             const memory = existsSync(memoryPath) ? readFileSync(memoryPath, 'utf8') : '';
+            const allowControl = entry.manifest?.profile?.allow_control === true;
             res.writeHead(200);
-            res.end(JSON.stringify({ ok: true, key: entry.key, soul, memory }));
+            res.end(JSON.stringify({ ok: true, key: entry.key, soul, memory, allow_control: allowControl }));
             return;
           }
           const body = await readJsonBody(req);
           if (body.soul !== undefined) writeFileSync(soulPath, String(body.soul ?? ''), 'utf8');
           if (body.memory !== undefined) writeFileSync(memoryPath, String(body.memory ?? ''), 'utf8');
+          if (typeof body.allow_control === 'boolean') {
+            if (!entry.manifest.profile) entry.manifest.profile = {};
+            entry.manifest.profile.allow_control = body.allow_control;
+            writeFileSync(join(entry.dir, 'actor.json'), JSON.stringify(entry.manifest, null, 2), 'utf8');
+          }
           res.writeHead(200);
-          res.end(JSON.stringify({ ok: true, key: entry.key }));
+          res.end(JSON.stringify({
+            ok: true,
+            key: entry.key,
+            allow_control: entry.manifest?.profile?.allow_control === true,
+          }));
           return;
         }
         if (req.method === 'PATCH' && pathname.startsWith('/api/actors/') && pathname.endsWith('/bindings')) {
@@ -979,6 +1096,22 @@ export class AvatarGateway {
             'Content-Length': String(stat.size),
           });
           createReadStream(vrmFile).pipe(res);
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/pools/health') {
+          const inst = this.#resolveSlowSGLangInstance();
+          let sglang = { ok: false, error: 'no enabled slow openai-compat instance' };
+          if (inst) {
+            try {
+              const apiKey = this.poolManager.runtimeSecrets.get(`slow:${inst.id}`) ??
+                (inst.apiKeyEnv ? process.env[inst.apiKeyEnv] : null);
+              sglang = { id: inst.id, ...(await probeSGLangHealth({ baseUrl: inst.url, apiKey })) };
+            } catch (err) {
+              sglang = { ok: false, id: inst.id, error: err?.message ?? String(err) };
+            }
+          }
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, sglang }));
           return;
         }
         if (req.method === 'GET' && pathname === '/api/pools/presets') {
@@ -1263,6 +1396,16 @@ export class AvatarGateway {
           const inputText = String(body.text ?? body.message ?? '');
           const scene = body.scene ?? body.sceneContext ?? null;
           const actorState = body.actor_state ?? body.actorState ?? null;
+          if (body.planner === 'sglang' || body.actor_key) {
+            const result = await this.#handleSGLangMessage(inputText, {
+              actorKey: body.actor_key ?? null,
+              scene,
+              actorState,
+            });
+            res.writeHead(200);
+            res.end(JSON.stringify(result));
+            return;
+          }
           const result = await this.handleMessage(inputText, {
             interrupt: Boolean(body.interrupt),
             planner: body.planner ?? null,

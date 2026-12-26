@@ -188,9 +188,14 @@ function renderActors() {
 
 async function loadPools() {
   try {
-    const [pData, presetData] = await Promise.all([apiJson('/api/pools'), apiJson('/api/pools/presets')]);
+    const [pData, presetData, healthData] = await Promise.all([
+      apiJson('/api/pools'),
+      apiJson('/api/pools/presets'),
+      apiJson('/api/pools/health').catch(() => ({ sglang: null })),
+    ]);
     state.pools = pData.pools || {};
     state.presets = presetData.presets || { tts: [], encoder: [] };
+    state.sglangHealth = healthData?.sglang || null;
     renderPools();
   } catch {
     showToast('加载公共资源池失败');
@@ -287,12 +292,22 @@ function renderPools() {
       ? '<div class="muted small">无已配置实例</div>'
       : items.map((it) => {
         const pct = it.maxConcurrency > 0 ? Math.min(100, (it.active / it.maxConcurrency) * 100) : 0;
+        const isLiveSglang = poolName === 'slow' && state.sglangHealth?.id === it.id && state.sglangHealth?.ok;
+        const healthBadge = isLiveSglang
+          ? '<span class="badge valid">在线</span>'
+          : (it.url && poolName === 'slow' && state.sglangHealth?.id === it.id ? '<span class="badge invalid">离线</span>' : '');
+        const extraMeta = [
+          it.model ? `<span>模型：<strong class="mono">${escapeHtml(it.model)}</strong></span>` : '',
+          it.url ? `<span class="mono">${escapeHtml(it.url)}</span>` : '',
+          it.voice ? `<span class="mono">${escapeHtml(it.voice)}</span>` : '',
+        ].filter(Boolean).join('');
         return `
           <div class="pool-item" data-pool="${escapeHtml(poolName)}" data-id="${escapeHtml(it.id)}">
             <div class="pool-item-top">
-              <div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <strong class="mono">${escapeHtml(it.id)}</strong>
                 <span class="badge">${escapeHtml(it.type)}</span>
+                ${healthBadge}
               </div>
               <button class="btn ${it.enabled ? '' : 'danger'}" type="button" data-toggle-enabled="${it.enabled ? '0' : '1'}">
                 ${it.enabled ? '启用中' : '已禁用'}
@@ -304,6 +319,7 @@ function renderPools() {
               <span>超时：${it.timeoutMs}ms</span>
               <span>标签：${escapeHtml((it.tags || []).join(', ') || '无')}</span>
             </div>
+            ${extraMeta ? `<div class="pool-meta" style="margin-top:4px;">${extraMeta}</div>` : ''}
             <div class="pool-controls">
               <span class="muted small">并发上限</span>
               <input type="number" min="1" max="64" value="${it.maxConcurrency}" data-input-max />
@@ -732,6 +748,7 @@ async function openMindModal() {
   document.getElementById('mind-modal-title').textContent = `编辑灵魂与记忆 · ${actor.key}`;
   document.getElementById('mind-soul').value = data.soul || '';
   document.getElementById('mind-memory').value = data.memory || '';
+  document.getElementById('mind-allow-control').checked = Boolean(data.allow_control);
   document.getElementById('mind-modal').hidden = false;
 }
 
@@ -810,13 +827,26 @@ document.getElementById('detail-chat-form').addEventListener('submit', async (e)
   const resp = await apiJson('/api/message', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, interrupt: true }),
+    body: JSON.stringify({
+      text,
+      interrupt: true,
+      planner: 'sglang',
+      actor_key: state.currentActor?.key || 'default@1.0.0',
+    }),
   });
   const reply = resp.reply || (resp.ok ? '好的，我记下来啦。' : (resp.error || '暂时没有回应。'));
   state.chatHistory.push({ role: 'actor', text: reply });
   renderChatMessages();
   if (resp.expression) ensureTheater().setExpression(resp.expression);
-  ensureTheater().speak(reply, { voice: state.currentActor?.defaults?.tts_voice || null });
+  if (resp.action === 'balloon_catch') {
+    ensureTheater().triggerBalloonDrop();
+  } else {
+    if (resp.action) ensureTheater().setAction(resp.action);
+    if (resp.motion && ensureTheater().vrm) {
+      ensureTheater().playSparseFrames(resp.motion);
+    }
+    ensureTheater().speak(reply, { voice: state.currentActor?.defaults?.tts_voice || null });
+  }
 });
 
 document.getElementById('btn-mind-close').addEventListener('click', closeMindModal);
@@ -831,11 +861,14 @@ document.getElementById('mind-form').addEventListener('submit', async (e) => {
     body: JSON.stringify({
       soul: document.getElementById('mind-soul').value,
       memory: document.getElementById('mind-memory').value,
+      allow_control: document.getElementById('mind-allow-control').checked,
     }),
   });
   if (resp.ok) {
+    if (!actor.profile) actor.profile = {};
+    actor.profile.allow_control = Boolean(resp.allow_control);
     closeMindModal();
-    showToast(`已保存 ${actor.key} 的灵魂与记忆`);
+    showToast(`已保存 ${actor.key} 的灵魂、记忆与动作权限`);
   } else {
     showToast(resp.error || '保存失败');
   }

@@ -88,6 +88,7 @@ export class FigurineTheater {
     this.vrm = null;
     this.action = 'idle';
     this.actionTime = 0;
+    this.sparseClip = null; // { patch, elapsedMs, durationMs }
     this.armBlend = { lUpperZ: 0, rUpperZ: 0, lUpperX: 0, rUpperX: 0, lLowerZ: 0, rLowerZ: 0 };
     this.expression = 'neutral';
     this.exprWeights = { neutral: 1, happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0, blink: 0 };
@@ -394,6 +395,24 @@ export class FigurineTheater {
   setAction(action) {
     this.action = action;
     this.actionTime = 0;
+    if (action === 'idle') this.sparseClip = null;
+  }
+
+  /**
+   * 播放后端 P1 下发的 sparse_frames（仅对 bone_mask 内骨骼做四元数 slerp，不影响呼吸/表情/嘴型）。
+   */
+  playSparseFrames(motionPatch) {
+    if (!motionPatch || !Array.isArray(motionPatch.frames) || motionPatch.frames.length === 0) {
+      return false;
+    }
+    const lastFrame = motionPatch.frames[motionPatch.frames.length - 1];
+    const durationMs = Math.max(200, Number(lastFrame.t_ms) || (motionPatch.frames.length * 50));
+    this.sparseClip = {
+      patch: motionPatch,
+      elapsedMs: 0,
+      durationMs,
+    };
+    return true;
   }
 
   triggerBalloonDrop() {
@@ -475,12 +494,19 @@ export class FigurineTheater {
 
   async speak(text, { voice = null } = {}) {
     const clean = String(text || '').trim();
+    const speakText = clean
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/\[(?:exp|g|act):[a-zA-Z0-9_-]+\]/gi, '')
+      .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     this.#ensureAudio(); // 必须在用户手势同步栈内唤醒，否则 await fetch 后会被浏览器静音挂起
     this.stopSpeech();
     if (!clean) return;
     const myEpoch = this.ttsEpoch;
     this.speechText = clean;
     if (this.subtitleEl) this.subtitleEl.textContent = clean;
+    if (!speakText) return;
 
     const ctrl = new AbortController();
     this.ttsAbort = ctrl;
@@ -488,7 +514,7 @@ export class FigurineTheater {
       const resp = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean, voice }),
+        body: JSON.stringify({ text: speakText, voice }),
         signal: ctrl.signal,
       });
       const data = await resp.json();
@@ -826,6 +852,42 @@ export class FigurineTheater {
       if (rArm) rArm.rotation.set(b.rUpperX, 0, b.rUpperZ);
       if (lLow) lLow.rotation.z = b.lLowerZ;
       if (rLow) rLow.rotation.z = b.rLowerZ;
+
+      // 若存在后端 P1 sparse_frames，按 t_ms 做四元数 slerp 局部覆写 bone_mask 内骨骼
+      if (this.sparseClip && catchBlend === 0) {
+        this.sparseClip.elapsedMs += dt * 1000;
+        const frames = this.sparseClip.patch.frames;
+        const tMs = Math.min(this.sparseClip.elapsedMs, this.sparseClip.durationMs);
+        let f0 = frames[0];
+        let f1 = frames[frames.length - 1];
+        for (let i = 0; i < frames.length - 1; i++) {
+          if (tMs >= frames[i].t_ms && tMs <= frames[i + 1].t_ms) {
+            f0 = frames[i];
+            f1 = frames[i + 1];
+            break;
+          }
+        }
+        const span = Math.max(1, (f1.t_ms ?? 0) - (f0.t_ms ?? 0));
+        const alpha = Math.max(0, Math.min(1, (tMs - (f0.t_ms ?? 0)) / span));
+        const qa = new THREE.Quaternion();
+        const qb = new THREE.Quaternion();
+        const mask = Array.isArray(this.sparseClip.patch.bone_mask)
+          ? this.sparseClip.patch.bone_mask
+          : Object.keys(f0.rotations || {});
+        for (const boneName of mask) {
+          const r0 = f0.rotations?.[boneName];
+          const r1 = f1.rotations?.[boneName] ?? r0;
+          if (!r0) continue;
+          const node = h?.getNormalizedBoneNode(boneName);
+          if (!node?.quaternion) continue;
+          qa.set(r0[0], r0[1], r0[2], r0[3]);
+          qb.set(r1[0], r1[1], r1[2], r1[3]);
+          node.quaternion.copy(qa).slerp(qb, alpha);
+        }
+        if (this.sparseClip.elapsedMs >= this.sparseClip.durationMs) {
+          this.sparseClip = null;
+        }
+      }
 
       for (const eyeName of ['leftEye', 'rightEye']) {
         const eye = h?.getNormalizedBoneNode(eyeName);
