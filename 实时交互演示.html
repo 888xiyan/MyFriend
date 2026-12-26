@@ -587,6 +587,24 @@
           <button class="preset-btn" data-cmd="活动一下身体">活动状态</button>
           <button class="preset-btn" data-cmd="休息一下">休息放松</button>
           <button class="preset-btn" data-cmd="放下手臂回到待机">放下归位</button>
+          <button class="preset-btn" id="btn-balloon-drop" type="button" style="border-color:rgba(244,114,182,.55);color:#f9a8d4;">气球下落</button>
+          <button class="preset-btn" id="btn-agency-toggle" type="button" style="border-color:rgba(56,189,248,.55);color:#7dd3fc;">Agency 花名册</button>
+        </div>
+
+        <div id="agency-drawer" style="display:none;position:fixed;right:18px;top:72px;width:320px;max-height:72vh;overflow:auto;z-index:40;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.35);border-radius:14px;padding:14px;backdrop-filter:blur(12px);box-shadow:0 16px 40px rgba(0,0,0,0.45);font-size:12px;color:#e2e8f0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <strong style="font-size:13px;color:#7dd3fc;">Agency 轻量展示台</strong>
+            <button id="btn-agency-close" type="button" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:14px;">✕</button>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+            <button id="btn-agency-refresh" type="button" class="preset-btn">刷新花名册</button>
+            <button id="btn-agency-preview" type="button" class="preset-btn">开启详情预览(占1名额)</button>
+            <button id="btn-agency-explain" type="button" class="preset-btn">路由诊断</button>
+          </div>
+          <div id="agency-status" style="color:#94a3b8;margin-bottom:8px;">列表浏览不占用并发名额。</div>
+          <div id="agency-actors" style="margin-bottom:10px;"></div>
+          <div id="agency-pools" style="margin-bottom:10px;"></div>
+          <pre id="agency-explain" style="display:none;margin:0;padding:8px;border-radius:8px;background:rgba(2,6,23,0.75);overflow:auto;max-height:150px;font-size:11px;color:#cbd5e1;"></pre>
         </div>
 
         <div class="drop-hint" id="drop-hint">
@@ -2619,6 +2637,163 @@ console.log('Gateway listening on http://127.0.0.1:8769');</div>
     };
     lastJsonText = JSON.stringify(initPlan, null, 2);
     document.getElementById('json-output').innerHTML = highlightJSON(lastJsonText);
+
+    // =========================================================================
+    // 7. PHASE 4: AGENCY ROSTER DRAWER & LIGHTWEIGHT BALLOON THEATER EVENT
+    // =========================================================================
+    const agencyState = { previewJobId: null, heartbeatTimer: null, balloon: null, balloonTime: 0, balloonActive: false };
+
+    async function refreshAgencyPanel() {
+      const statusEl = document.getElementById('agency-status');
+      const actorsEl = document.getElementById('agency-actors');
+      const poolsEl = document.getElementById('agency-pools');
+      try {
+        const [aResp, pResp] = await Promise.all([
+          fetch('http://127.0.0.1:8769/api/actors'),
+          fetch('http://127.0.0.1:8769/api/pools')
+        ]);
+        const aData = await aResp.json();
+        const pData = await pResp.json();
+        statusEl.textContent = agencyState.previewJobId
+          ? `详情预览已占用 1 名额 (${agencyState.previewJobId})`
+          : '已连接 :8769（缩略图浏览不占用并发名额）';
+        actorsEl.innerHTML = '<div style="color:#94a3b8;margin-bottom:4px;">演员花名册</div>' + (aData.actors || []).map((a) => {
+          const dot = a.health === 'valid' ? '#4ade80' : (a.health === 'degraded' ? '#fbbf24' : '#f87171');
+          const pid = a.occupancy?.worker_pid ? ` PID:${a.occupancy.worker_pid}` : '';
+          return `<div style="padding:5px 8px;border-radius:8px;background:rgba(30,41,59,0.7);margin-bottom:4px;display:flex;justify-content:space-between;"><span><span style="color:${dot};">●</span> ${escapeHtml(a.key)}</span><span style="color:#94a3b8;">${escapeHtml(a.work_state)}${escapeHtml(pid)}</span></div>`;
+        }).join('');
+        const poolRows = [];
+        for (const [poolName, items] of Object.entries(pData.pools || {})) {
+          for (const it of items) {
+            poolRows.push(`<div style="padding:4px 8px;border-radius:6px;background:rgba(15,23,42,0.7);margin-bottom:3px;display:flex;justify-content:space-between;"><span>${escapeHtml(poolName)}/${escapeHtml(it.id)}</span><span style="color:${it.active > 0 ? '#38bdf8' : '#64748b'};">${it.active}/${it.maxConcurrency}</span></div>`);
+          }
+        }
+        poolsEl.innerHTML = '<div style="color:#94a3b8;margin-bottom:4px;">资源池并发水位</div>' + poolRows.join('');
+      } catch (err) {
+        statusEl.textContent = `本地网关 :8769 不可达 (${err.message || '离线'})`;
+      }
+    }
+
+    async function togglePreviewJob() {
+      const btn = document.getElementById('btn-agency-preview');
+      if (agencyState.previewJobId) {
+        const oldId = agencyState.previewJobId;
+        agencyState.previewJobId = null;
+        clearInterval(agencyState.heartbeatTimer);
+        agencyState.heartbeatTimer = null;
+        btn.textContent = '开启详情预览(占1名额)';
+        try { await fetch(`http://127.0.0.1:8769/api/jobs/${oldId}`, { method: 'DELETE' }); } catch (_) {}
+        await refreshAgencyPanel();
+        return;
+      }
+      try {
+        const r = await fetch('http://127.0.0.1:8769/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actor_key: 'default@1.0.0', owner_type: 'internal_preview', pool: 'encoder' })
+        });
+        const data = await r.json();
+        if (data.ok && data.job) {
+          agencyState.previewJobId = data.job.job_id;
+          btn.textContent = '关闭详情预览(释放)';
+          agencyState.heartbeatTimer = setInterval(() => {
+            if (!agencyState.previewJobId) return;
+            fetch(`http://127.0.0.1:8769/api/jobs/${agencyState.previewJobId}/heartbeat`, { method: 'POST' }).catch(() => {});
+          }, 10000);
+        } else {
+          showToast(data.error || '预览名额获取失败');
+        }
+      } catch (err) {
+        showToast('无法连接 :8769 创建预览任务');
+      }
+      await refreshAgencyPanel();
+    }
+
+    window.addEventListener('beforeunload', () => {
+      if (agencyState.previewJobId) {
+        fetch(`http://127.0.0.1:8769/api/jobs/${agencyState.previewJobId}`, { method: 'DELETE', keepalive: true }).catch(() => {});
+      }
+    });
+
+    document.getElementById('btn-agency-toggle').addEventListener('click', () => {
+      const el = document.getElementById('agency-drawer');
+      const open = el.style.display === 'none';
+      el.style.display = open ? 'block' : 'none';
+      if (open) refreshAgencyPanel();
+    });
+    document.getElementById('btn-agency-close').addEventListener('click', () => {
+      document.getElementById('agency-drawer').style.display = 'none';
+    });
+    document.getElementById('btn-agency-refresh').addEventListener('click', refreshAgencyPanel);
+    document.getElementById('btn-agency-preview').addEventListener('click', togglePreviewJob);
+    document.getElementById('btn-agency-explain').addEventListener('click', async () => {
+      const pre = document.getElementById('agency-explain');
+      try {
+        const r = await fetch('http://127.0.0.1:8769/api/route/explain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ operation: 'chat' })
+        });
+        const data = await r.json();
+        pre.style.display = 'block';
+        pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        pre.style.display = 'block';
+        pre.textContent = `无法连接 :8769 (${err.message || '离线'})`;
+      }
+    });
+
+    function triggerBalloonDrop() {
+      if (!agencyState.balloon) {
+        const geo = new THREE.SphereGeometry(0.14, 24, 24);
+        const mat = new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0x9d174d, emissiveIntensity: 0.35, roughness: 0.25 });
+        agencyState.balloon = new THREE.Mesh(geo, mat);
+        scene.add(agencyState.balloon);
+      }
+      agencyState.balloon.visible = true;
+      agencyState.balloon.position.set(0.28, 2.35, 0.28);
+      agencyState.balloonTime = 0;
+      agencyState.balloonActive = true;
+      engine.expression = 'excited';
+      const replyEl = document.getElementById('reply-text');
+      if (replyEl) replyEl.textContent = '哇！有气球落下来啦，我来接住！';
+      speakReplyWithTTS('哇！有气球落下来啦，我来接住！');
+      showToast('剧场事件：气球下落（excited + 跳跃接球残差）');
+    }
+
+    document.getElementById('btn-balloon-drop').addEventListener('click', (e) => {
+      e.stopPropagation();
+      ensureAudioContext();
+      triggerBalloonDrop();
+    });
+
+    const origAnimateStep = animate;
+    function tickBalloonTheater() {
+      if (agencyState.balloonActive && agencyState.balloon) {
+        agencyState.balloonTime += 1 / 60;
+        const t = Math.min(1, agencyState.balloonTime / 1.45);
+        // 气球缓缓飘落
+        agencyState.balloon.position.y = 2.35 - t * 0.92 + Math.sin(t * Math.PI * 3) * 0.03;
+        // 轻量跳跃接球抛物线残差（叠在底座之上，落地平滑归零）
+        const hipNode = currentRig?.bones?.hips;
+        if (hipNode) {
+          let yDelta = 0;
+          if (t < 0.22) yDelta = -0.05 * Math.sin((t / 0.22) * Math.PI);
+          else if (t < 0.78) { const u = (t - 0.22) / 0.56; yDelta = 0.26 * 4 * u * (1 - u); }
+          else yDelta = -0.04 * Math.sin(((t - 0.78) / 0.22) * Math.PI);
+          hipNode.position.y = (currentRig.restHipY ?? 0.92) + yDelta;
+        }
+        const rArm = currentRig?.bones?.rightUpperArm;
+        if (rArm) rArm.rotation.z = -1.25 * Math.sin(t * Math.PI);
+        if (t >= 1) {
+          agencyState.balloonActive = false;
+          agencyState.balloon.visible = false;
+          if (currentRig?.bones?.hips) currentRig.bones.hips.position.y = currentRig.restHipY ?? 0.92;
+        }
+      }
+      requestAnimationFrame(tickBalloonTheater);
+    }
+    requestAnimationFrame(tickBalloonTheater);
 
     // Start animation loop
     requestAnimationFrame(animate);
