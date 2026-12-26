@@ -533,16 +533,17 @@ async function openDetail(actorId, version) {
   document.getElementById('detail-meta-foot').textContent =
     `ID: ${actor.actor_id} · 版本: ${actor.version} · 骨架: ${actor.skeleton_hash || '-'} · ${actor.sample_rate_hz ?? 20}Hz · ${actor.vrm_available ? '已挂载 .vrm' : '程序化人偶'} · 音色: ${actor.defaults?.tts_voice || 'zh-CN-XiaoxiaoNeural'}`;
 
-  // 重置默认聊天状态（一问一答）
+  // 重置默认聊天状态（一问一答）并从演员文件夹加载历史记录
   state.chatExpanded = false;
   document.getElementById('detail-chat-card').classList.remove('expanded');
   document.getElementById('btn-chat-expand').textContent = '展开';
-  if (state.chatHistory.length === 0) {
-    state.chatHistory = [
+  const chatResp = await apiJson(`/api/actors/${encodeURIComponent(actor.actor_id)}/${encodeURIComponent(actor.version)}/chat`).catch(() => ({ messages: [] }));
+  state.chatHistory = Array.isArray(chatResp.messages) && chatResp.messages.length > 0
+    ? chatResp.messages
+    : [
       { role: 'user', text: '你好呀！' },
       { role: 'actor', text: '你好！点击我的头像可以编辑我的灵魂与记忆哦。' },
     ];
-  }
   renderChatMessages();
 
   document.getElementById('detail-checks').innerHTML = (actor.checks || []).map((c) => `

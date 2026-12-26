@@ -260,6 +260,7 @@ test('default actor self-contained export manifest and ZIP download work cleanly
     for (const id of ['identity', 'soul', 'memory', 'motion', 'decision', 'ik', 'parser']) {
       assert.equal(byId[id].available, true, `expected ${id} to be available`);
     }
+    assert.equal(byId.chat_history.defaultChecked, false);
 
     const emptyResp = await fetch(`http://127.0.0.1:${port}/api/actors/default/1.0.0/export`, {
       method: 'POST',

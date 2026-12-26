@@ -198,6 +198,25 @@ export class AvatarGateway {
     return parts.join('\n\n');
   }
 
+  #loadActorChatHistory(actorEntry) {
+    if (!actorEntry?.dir) return [];
+    const file = join(actorEntry.dir, 'chat_history.json');
+    if (!existsSync(file)) return [];
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  #saveActorChatHistory(actorEntry, history) {
+    if (!actorEntry?.dir) return;
+    const file = join(actorEntry.dir, 'chat_history.json');
+    const trimmed = Array.isArray(history) ? history.slice(-200) : [];
+    writeFileSync(file, JSON.stringify(trimmed, null, 2), 'utf8');
+  }
+
   async #handleSGLangMessage(text, { actorKey = null, scene = null, actorState = null } = {}) {
     const actorEntry = actorKey ? this.actorRegistry.resolve(actorKey) : null;
     const inst = this.#resolveSlowSGLangInstance(actorEntry);
@@ -215,12 +234,20 @@ export class AvatarGateway {
       const ctx = this.#bodyContext(scene, actorState);
       if (ctx) systemPrompt += `\n\n【当前状态】\n${ctx}`;
 
+      const actorHistory = actorEntry ? this.#loadActorChatHistory(actorEntry) : [];
+      const promptMessages = actorEntry
+        ? actorHistory.slice(-6).map((m) => ({
+          role: m.role === 'user' ? 'user' : 'assistant',
+          content: String(m.text ?? m.content ?? ''),
+        }))
+        : this.history.slice(-8);
+
       const result = await callSGLangChat({
         baseUrl: inst.url,
         model: inst.model || 'Qwen3.5-2B-FP8',
         apiKey,
         systemPrompt,
-        messages: this.history.slice(-8),
+        messages: promptMessages,
         userText: text,
         timeoutMs: inst.timeoutMs,
       });
@@ -245,6 +272,15 @@ export class AvatarGateway {
 
       this.motionController.setExpression?.(result.expression);
       this.#pushTurn(text, result.reply);
+      if (actorEntry) {
+        const now = Date.now();
+        const nextHistory = [
+          ...this.#loadActorChatHistory(actorEntry),
+          { role: 'user', text, at: now },
+          { role: 'actor', text: result.reply, expression: result.expression, action: effectiveAction, at: now },
+        ];
+        this.#saveActorChatHistory(actorEntry, nextHistory);
+      }
       acq.lease.release({ latencyMs: result.latencyMs });
       return {
         ok: true,
@@ -929,6 +965,26 @@ export class AvatarGateway {
               work_state: saved.work_state,
             },
           }));
+          return;
+        }
+        if ((req.method === 'GET' || req.method === 'DELETE') && pathname.startsWith('/api/actors/') && pathname.endsWith('/chat')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/chat'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const entry = this.actorRegistry.get(`${decodeURIComponent(rawId ?? '')}@${decodeURIComponent(rawVer ?? '')}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'actor not found' }));
+            return;
+          }
+          if (req.method === 'DELETE') {
+            this.#saveActorChatHistory(entry, []);
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true, key: entry.key, messages: [] }));
+            return;
+          }
+          const messages = this.#loadActorChatHistory(entry);
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, key: entry.key, messages }));
           return;
         }
         if ((req.method === 'GET' || req.method === 'PUT') && pathname.startsWith('/api/actors/') && pathname.endsWith('/mind')) {

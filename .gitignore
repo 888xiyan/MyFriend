@@ -28,3 +28,6 @@ node_modules/
 
 # Local duck simulation checkout and GPU MuJoCo env
 test/duck_test/
+
+# Actor runtime chat history (private, excluded from git)
+actors/*/*/chat_history.json

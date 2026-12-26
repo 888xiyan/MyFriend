@@ -112,6 +112,7 @@ export const EXPORT_GROUPS = Object.freeze([
   { id: 'decision', label: '决策权重 (MLP / decision/)', defaultChecked: true },
   { id: 'ik', label: 'IK 配置 (ik/profile.json)', defaultChecked: true },
   { id: 'parser', label: '意图别名词表 (parser/aliases.json)', defaultChecked: true },
+  { id: 'chat_history', label: '聊天记录 (chat_history.json · 默认不导出)', defaultChecked: false },
 ]);
 
 function groupPaths(entry, groupId) {
@@ -127,6 +128,7 @@ function groupPaths(entry, groupId) {
     case 'decision': return [join(dir, 'decision')];
     case 'ik': return [join(dir, 'ik')];
     case 'parser': return [join(dir, 'parser')];
+    case 'chat_history': return [join(dir, 'chat_history.json')];
     default: return [];
   }
 }
