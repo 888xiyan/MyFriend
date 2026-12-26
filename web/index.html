@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MyFriend Agency — 演员管理与轻量剧场控制台</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/",
+      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="brand-home">
+      <div class="brand-mark">M</div>
+      <div>
+        <div class="brand-title">MyFriend Agency</div>
+        <div class="brand-sub">演员资产大厅 · 公共资源池 · 轻量剧场</div>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="主导航">
+      <a href="#actors" class="nav-link" data-route="actors">演员大厅</a>
+      <a href="#resources" class="nav-link" data-route="resources">公共资源</a>
+      <a href="#upload" class="nav-link" data-route="upload">角色上传</a>
+    </nav>
+
+    <div class="topbar-status">
+      <span class="status-dot" id="gateway-dot"></span>
+      <span id="gateway-status-text">连接网关中…</span>
+    </div>
+  </header>
+
+  <main class="main-shell">
+    <!-- 1. 演员缩略卡展示界面 -->
+    <section id="view-actors" class="view">
+      <div class="page-head">
+        <div>
+          <h1>演员大厅</h1>
+          <p class="muted">浏览缩略卡不占用任何并发名额；点击任意卡片进入详细页，自动在右栏开启手办台轻量剧场（占用 1 个预览名额）。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btn-refresh-actors" type="button">刷新花名册</button>
+          <a class="btn primary" href="#upload">+ 上传新角色</a>
+        </div>
+      </div>
+
+      <div class="summary-strip" id="actors-summary"></div>
+      <div class="actor-grid" id="actor-grid"></div>
+    </section>
+
+    <!-- 2. 公共资源管理页面 -->
+    <section id="view-resources" class="view" hidden>
+      <div class="page-head">
+        <div>
+          <h1>公共资源管理</h1>
+          <p class="muted">统一管理快思考、慢思考、TTS 与意图解析器资源池，查看并发水位并支持在线启停与路由诊断。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btn-refresh-pools" type="button">刷新状态</button>
+        </div>
+      </div>
+
+      <div id="pools-container" class="pools-grid"></div>
+
+      <div class="card explain-card">
+        <div class="card-head">
+          <h2>有序路由诊断（Explain）</h2>
+          <span class="badge info">First-Match + Fallback</span>
+        </div>
+        <form id="explain-form" class="explain-form">
+          <label>
+            <span>操作类型</span>
+            <select name="operation">
+              <option value="chat">chat（对话/慢思考）</option>
+              <option value="command">command（短指令/快思考）</option>
+              <option value="release">release（释放/归位）</option>
+            </select>
+          </label>
+          <label>
+            <span>复杂度</span>
+            <select name="complexity">
+              <option value="">不限</option>
+              <option value="low">low</option>
+              <option value="high">high</option>
+            </select>
+          </label>
+          <label>
+            <span>必需标签（逗号分隔）</span>
+            <input name="required_tags" type="text" placeholder="如 local, reflex" />
+          </label>
+          <button class="btn primary" type="submit">执行诊断</button>
+        </form>
+        <pre id="explain-output" class="code-box" hidden></pre>
+      </div>
+    </section>
+
+    <!-- 3. 角色上传页面 -->
+    <section id="view-upload" class="view" hidden>
+      <div class="page-head">
+        <div>
+          <h1>角色上传</h1>
+          <p class="muted">按标准合同 <code>actor.json</code> 上传新角色或新版本，提交后立即执行 Preflight 校验并注册至花名册。</p>
+        </div>
+      </div>
+
+      <div class="upload-layout">
+        <form id="upload-form" class="card form-card">
+          <div class="form-row">
+            <label>
+              <span>演员 ID（actor_id） *</span>
+              <input name="actor_id" type="text" required placeholder="例如 alice" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" />
+            </label>
+            <label>
+              <span>版本号（version） *</span>
+              <input name="version" type="text" required value="1.0.0" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" />
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              <span>显示名称（display_name）</span>
+              <input name="display_name" type="text" placeholder="例如 Alice Companion" />
+            </label>
+            <label>
+              <span>默认 TTS 音色</span>
+              <input name="tts_voice" type="text" value="zh-CN-XiaoxiaoNeural" />
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              <span>骨架哈希（skeleton_hash）</span>
+              <input name="skeleton_hash" type="text" value="86a08bdbb765ec49" />
+            </label>
+            <label>
+              <span>采样率（sample_rate_hz）</span>
+              <input name="sample_rate_hz" type="number" value="20" min="1" max="120" />
+            </label>
+          </div>
+
+          <label class="file-drop" id="vrm-drop">
+            <input name="vrm_file" id="vrm-file-input" type="file" accept=".vrm,.glb" hidden />
+            <div class="file-drop-title" id="vrm-file-label">点击或拖拽上传 .vrm 模型文件（可选）</div>
+            <div class="muted small">未上传模型时，角色会标记为 <code>degraded</code> 并在手办台使用默认程序化人偶预览。</div>
+          </label>
+
+          <label>
+            <span>IK 资产配置 ik/profile.json（可选 JSON）</span>
+            <textarea name="ik_profile_json" rows="7" class="code-input" placeholder='{"arm_lengths":{"upper":0.248,"lower":0.222},"max_jump_height_m":0.35}'></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button class="btn primary" type="submit" id="btn-upload-submit">上传并执行 Preflight</button>
+            <button class="btn" type="reset" id="btn-upload-reset">重置表单</button>
+          </div>
+        </form>
+
+        <div class="card result-card">
+          <h2>上传与校验结果</h2>
+          <p class="muted small">提交后这里会展示 Preflight 检查项、最终健康态与快捷进入手办台入口。</p>
+          <div id="upload-result" class="upload-result muted">尚未提交角色。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 角色详细页面：左侧信息与操作，右侧轻量剧场（手办台人物） -->
+    <section id="view-detail" class="view view-detail" hidden>
+      <div class="detail-topbar">
+        <a href="#actors" class="btn">← 返回演员大厅</a>
+        <div class="detail-title-wrap">
+          <h1 id="detail-name">角色详情</h1>
+          <span id="detail-key" class="mono muted"></span>
+          <button class="btn-icon-plus" id="btn-clone-actor" type="button" title="复制为新版本（版本号自动 +1）">+</button>
+          <button class="btn" id="btn-export-actor" type="button" style="padding:4px 10px;font-size:12px;">导出</button>
+          <span id="detail-health-badge" class="badge"></span>
+          <span id="detail-work-badge" class="badge"></span>
+        </div>
+        <div class="head-actions">
+          <span class="mono muted small" id="detail-job-label">未占用预览槽</span>
+          <button class="btn" id="btn-detail-preview-toggle" type="button">释放预览名额</button>
+        </div>
+      </div>
+
+      <div class="detail-split">
+        <!-- 左栏：角色信息与相关操作 -->
+        <aside class="detail-left" id="detail-left">
+          <div class="card">
+            <div class="card-head">
+              <h2>详细信息</h2>
+              <button class="btn" id="btn-save-profile" type="button">保存信息</button>
+            </div>
+            <div class="profile-head">
+              <label class="avatar-frame" title="点击上传或更换演员头像">
+                <input type="file" id="profile-avatar-input" accept="image/*" hidden />
+                <img id="profile-avatar-img" alt="演员头像" hidden />
+                <span id="profile-avatar-fallback">A</span>
+                <span class="avatar-edit-tip">更换</span>
+              </label>
+              <div class="profile-fields">
+                <div class="form-row">
+                  <label>
+                    <span>性别</span>
+                    <input id="profile-gender" type="text" placeholder="如 女 / 男 / 中性" />
+                  </label>
+                  <label>
+                    <span>性格</span>
+                    <input id="profile-personality" type="text" placeholder="如 温柔、元气" />
+                  </label>
+                </div>
+                <label>
+                  <span>简介</span>
+                  <textarea id="profile-bio" rows="2" placeholder="介绍这位演员的背景与特点…"></textarea>
+                </label>
+              </div>
+            </div>
+            <div class="detail-meta-foot mono muted" id="detail-meta-foot"></div>
+          </div>
+
+          <!-- 聊天框：默认一问一答，点击展开覆盖整个左半边 -->
+          <div class="card chat-card" id="detail-chat-card">
+            <div class="card-head">
+              <h2>对话</h2>
+              <button class="btn" id="btn-chat-expand" type="button">展开</button>
+            </div>
+            <div class="chat-messages" id="chat-messages"></div>
+            <form id="detail-chat-form" class="tts-form">
+              <input id="detail-chat-input" type="text" placeholder="输入一句话和角色对话…" />
+              <button class="btn primary" type="submit">发送</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>互动与剧场指令</h2>
+            <div class="action-grid">
+              <button class="btn" type="button" data-action="wave_right">右臂挥手</button>
+              <button class="btn" type="button" data-action="wave_left">左臂挥手</button>
+              <button class="btn" type="button" data-action="raise_both">双手举高</button>
+              <button class="btn" type="button" data-action="idle">待机归位</button>
+              <button class="btn accent" type="button" id="btn-detail-balloon">气球下落（跳跃接球）</button>
+            </div>
+
+            <div class="sub-label">表情切换（VA 混合器 + 平滑）</div>
+            <div class="expr-pills" id="detail-expr-pills"></div>
+
+            <div class="sub-label">语音试演（Edge TTS + 实时口型）</div>
+            <form id="detail-tts-form" class="tts-form">
+              <input id="detail-tts-input" type="text" placeholder="输入一句话让角色说出来…" value="你好呀，我已经站在手办台上准备好啦！" />
+              <button class="btn primary" type="submit">播报</button>
+            </form>
+            <div id="detail-subtitle" class="subtitle-box">等待播报…</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Preflight 校验清单</h2>
+            </div>
+            <ul class="check-list" id="detail-checks"></ul>
+          </div>
+        </aside>
+
+        <!-- 右栏：轻量剧场（站在手办台上的人物） -->
+        <div class="detail-right">
+          <div class="theater-frame" id="theater-container">
+            <canvas id="theater-canvas"></canvas>
+            <div class="theater-overlay-top">
+              <span class="chip" id="theater-model-chip">程序化人偶</span>
+              <span class="chip" id="theater-fps-chip">-- fps</span>
+            </div>
+            <div class="theater-overlay-bottom">
+              <span class="muted small">拖拽旋转视角 · 滚轮缩放 · 也可拖入本地 .vrm 实时预览</span>
+            </div>
+            <div class="theater-drop-mask" id="theater-drop-mask">释放以在手办台加载此 .vrm 模型</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 编辑资源弹窗：上方展示当前资源与占用（占用为 0 可删除），底部为新增资源 -->
+  <div id="add-resource-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="add-res-title" style="max-height:86vh;overflow:auto;">
+      <div class="card-head">
+        <h2 id="add-res-title">编辑资源</h2>
+        <button class="btn" id="btn-modal-close" type="button">关闭</button>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div class="sub-label" style="margin-top:0;">当前资源与占用（占用为 0 可删除）</div>
+        <ul id="edit-res-list" class="check-list"></ul>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:14px;">
+        <div class="sub-label" style="margin-top:0;color:var(--text);">新增资源</div>
+        <form id="add-resource-form" class="form-card" style="padding:0;border:none;box-shadow:none;background:transparent;">
+        <input type="hidden" name="pool" id="add-res-pool" />
+        <label>
+          <span>资源 ID *</span>
+          <input name="id" id="add-res-id" type="text" required placeholder="例如 my-qwen-4b" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" />
+        </label>
+
+        <!-- 快/慢思考专用：URL + API Key -->
+        <div id="add-res-llm-fields" class="form-card" style="padding:0;border:none;box-shadow:none;background:transparent;">
+          <div class="form-row">
+            <label>
+              <span>服务类型</span>
+              <select name="type" id="add-res-type">
+                <option value="openai-compat">openai-compat (OpenAI / SGLang / vLLM)</option>
+                <option value="llama">llama (llama-server)</option>
+              </select>
+            </label>
+            <label>
+              <span>标签（逗号分隔）</span>
+              <input name="tags" type="text" placeholder="例如 local, complex" />
+            </label>
+          </div>
+          <label>
+            <span>API URL *</span>
+            <input name="url" id="add-res-url" type="url" placeholder="例如 http://127.0.0.1:30000/v1 或 https://api.openai.com/v1" />
+          </label>
+          <label>
+            <span>API Key（仅内存保存，不写入配置明文也不回显）</span>
+            <input name="apiKey" id="add-res-apikey" type="password" placeholder="本地服务可留空；云端服务填写 sk-..." autocomplete="off" />
+          </label>
+        </div>
+
+        <!-- 语音池 / 意图解析池专用：下拉框（目前仅支持 edge / det-2d） -->
+        <div id="add-res-preset-fields" class="form-card" style="padding:0;border:none;box-shadow:none;background:transparent;" hidden>
+          <label>
+            <span>选择平台资源 *</span>
+            <select name="preset_id" id="add-res-preset"></select>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            <span>并发上限</span>
+            <input name="maxConcurrency" type="number" min="1" max="64" value="2" />
+          </label>
+          <label>
+            <span>超时 (ms)</span>
+            <input name="timeoutMs" type="number" min="50" max="120000" value="10000" />
+          </label>
+        </div>
+
+        <div id="add-res-error" class="muted small" style="color:var(--bad);" hidden></div>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">新增资源</button>
+          <button class="btn" id="btn-modal-cancel" type="button">取消</button>
+        </div>
+      </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑演员灵魂与记忆弹窗（点击聊天框演员头像打开） -->
+  <div id="mind-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mind-modal-title">
+      <div class="card-head">
+        <h2 id="mind-modal-title">编辑演员灵魂与记忆</h2>
+        <button class="btn" id="btn-mind-close" type="button">关闭</button>
+      </div>
+      <form id="mind-form" class="form-card" style="padding:0;border:none;box-shadow:none;background:transparent;">
+        <label>
+          <span>灵魂 (soul.md)</span>
+          <textarea id="mind-soul" rows="6" class="code-input" placeholder="描述角色的核心人格、价值观、说话方式…"></textarea>
+        </label>
+        <label>
+          <span>记忆 (memory.md)</span>
+          <textarea id="mind-memory" rows="6" class="code-input" placeholder="记录角色的长期记忆、重要约定与偏好…"></textarea>
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">保存灵魂与记忆</button>
+          <button class="btn" id="btn-mind-cancel" type="button">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 导出演员资产包弹窗 -->
+  <div id="export-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="card-head">
+        <h2 id="export-modal-title">导出演员资产包</h2>
+        <button class="btn" id="btn-export-close" type="button">关闭</button>
+      </div>
+      <form id="export-form" class="form-card" style="padding:0;border:none;box-shadow:none;background:transparent;">
+        <div class="muted small" style="margin-bottom:4px;">选择要打包进 <code>.zip</code> 的内容（缺失项会自动跳过）：</div>
+        <div id="export-checklist" class="check-list"></div>
+        <div id="export-error" class="muted small" style="color:var(--bad);" hidden></div>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">确认导出 (.zip)</button>
+          <button class="btn" id="btn-export-select-all" type="button">全选</button>
+          <button class="btn" id="btn-export-cancel" type="button">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
