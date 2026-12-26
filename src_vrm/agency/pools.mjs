@@ -9,9 +9,20 @@
 
 export const POOL_NAMES = Object.freeze(['fast', 'slow', 'tts', 'encoder']);
 
+/** 平台已准备好的 TTS 与意图解析器预设（目前仅允许从中选择：edge / det-2d） */
+export const PLATFORM_PRESETS = Object.freeze({
+  tts: Object.freeze([
+    { preset_id: 'edge', label: 'edge', type: 'edge-tts', voice: 'zh-CN-XiaoxiaoNeural', tags: ['cloud', 'chinese'], timeoutMs: 8000, maxConcurrency: 2 },
+  ]),
+  encoder: Object.freeze([
+    { preset_id: 'det-2d', label: 'det-2d', type: 'deterministic-24d', tags: ['local'], timeoutMs: 50, maxConcurrency: 16 },
+  ]),
+});
+
 export class ResourcePoolManager {
   constructor(poolsConfig = {}) {
     this.pools = new Map(); // poolName -> Map<instanceId, entry>
+    this.runtimeSecrets = new Map(); // `${poolName}:${instanceId}` -> apiKey (仅内存持有，严禁落盘/回显)
     this.leaseSeq = 0;
     this.activeLeases = new Map(); // leaseId -> { poolName, instanceId, released, startedAt }
     this.load(poolsConfig);
@@ -63,6 +74,45 @@ export class ResourcePoolManager {
     const entry = this.getInstance(poolName, instanceId);
     if (!entry || !entry.enabled) return false;
     return entry.active < entry.maxConcurrency;
+  }
+
+  /** 运行期动态更新资源池实例配置（启用开关 / 并发上限 / 超时） */
+  updateInstance(poolName, instanceId, patch = {}) {
+    const entry = this.getInstance(poolName, instanceId);
+    if (!entry) return { ok: false, reason: 'not_found' };
+    if (typeof patch.enabled === 'boolean') entry.enabled = patch.enabled;
+    if (typeof patch.allowConcurrent === 'boolean') entry.allowConcurrent = patch.allowConcurrent;
+    if (Number.isFinite(patch.maxConcurrency)) {
+      entry.maxConcurrency = entry.allowConcurrent
+        ? Math.max(1, Math.floor(patch.maxConcurrency))
+        : 1;
+    } else if (!entry.allowConcurrent) {
+      entry.maxConcurrency = 1;
+    }
+    if (Number.isFinite(patch.timeoutMs)) {
+      entry.timeoutMs = Math.max(50, Math.floor(patch.timeoutMs));
+    }
+    while (entry.enabled && entry.active < entry.maxConcurrency && entry.waiters.length > 0) {
+      const next = entry.waiters.shift();
+      next.resolve({ ok: true, lease: this.#grant(entry) });
+    }
+    return {
+      ok: true,
+      instance: {
+        id: entry.id,
+        pool: entry.pool,
+        type: entry.type,
+        enabled: entry.enabled,
+        allowConcurrent: entry.allowConcurrent,
+        maxConcurrency: entry.maxConcurrency,
+        active: entry.active,
+        queueDepth: entry.waiters.length,
+        timeoutMs: entry.timeoutMs,
+        tags: [...entry.tags],
+        lastError: entry.lastError,
+        lastLatencyMs: entry.lastLatencyMs,
+      },
+    };
   }
 
   /**
@@ -152,22 +202,136 @@ export class ResourcePoolManager {
     return true;
   }
 
+  /**
+   * 新增资源实例：
+   * - fast / slow：支持填 URL 与 API Key（Key 仅存入内存 runtimeSecrets，不回显）
+   * - tts / encoder：目前仅允许从 PLATFORM_PRESETS 选择平台已准备好的资源
+   */
+  addInstance(poolName, spec = {}) {
+    if (!POOL_NAMES.includes(poolName)) {
+      return { ok: false, status: 400, error: `未知资源池: ${poolName}` };
+    }
+    const map = this.pools.get(poolName);
+    const id = String(spec.id ?? '').trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id)) {
+      return { ok: false, status: 400, error: '资源 ID 仅支持字母、数字、点、短横线、下划线' };
+    }
+    if (map.has(id)) {
+      return { ok: false, status: 409, error: `资源 ${poolName}/${id} 已存在` };
+    }
+
+    let entry;
+    if (poolName === 'tts' || poolName === 'encoder') {
+      const presets = PLATFORM_PRESETS[poolName] ?? [];
+      const preset = presets.find((p) => p.preset_id === spec.preset_id);
+      if (!preset) {
+        return { ok: false, status: 400, error: `${poolName} 池目前仅支持选择平台已准备好的预设` };
+      }
+      const maxConcurrency = Math.max(1, Math.floor(Number(spec.maxConcurrency) || preset.maxConcurrency));
+      entry = {
+        id,
+        pool: poolName,
+        type: preset.type,
+        enabled: spec.enabled !== false,
+        allowConcurrent: maxConcurrency > 1,
+        maxConcurrency,
+        timeoutMs: Math.max(50, Math.floor(Number(spec.timeoutMs) || preset.timeoutMs)),
+        url: null,
+        voice: preset.voice ?? null,
+        apiKeyEnv: null,
+        preset_id: preset.preset_id,
+        tags: [...preset.tags],
+        active: 0,
+        waiters: [],
+        lastError: null,
+        lastLatencyMs: null,
+      };
+    } else {
+      const url = String(spec.url ?? '').trim();
+      if (!url || !/^https?:\/\//.test(url)) {
+        return { ok: false, status: 400, error: '快/慢思考资源需要填写有效的 http(s):// URL' };
+      }
+      const maxConcurrency = Math.max(1, Math.floor(Number(spec.maxConcurrency) || 2));
+      entry = {
+        id,
+        pool: poolName,
+        type: String(spec.type ?? 'openai-compat'),
+        enabled: spec.enabled !== false,
+        allowConcurrent: maxConcurrency > 1,
+        maxConcurrency,
+        timeoutMs: Math.max(100, Math.floor(Number(spec.timeoutMs) || (poolName === 'fast' ? 2000 : 12000))),
+        url,
+        voice: null,
+        apiKeyEnv: spec.apiKeyEnv ? String(spec.apiKeyEnv).trim() : null,
+        tags: Array.isArray(spec.tags)
+          ? spec.tags.map((t) => String(t).trim()).filter(Boolean)
+          : String(spec.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean),
+        active: 0,
+        waiters: [],
+        lastError: null,
+        lastLatencyMs: null,
+      };
+      if (spec.apiKey && String(spec.apiKey).trim()) {
+        this.runtimeSecrets.set(`${poolName}:${id}`, String(spec.apiKey).trim());
+      }
+    }
+
+    map.set(id, entry);
+    return {
+      ok: true,
+      status: 201,
+      instance: this.#formatInstance(entry),
+    };
+  }
+
+  /** 删除指定资源实例：仅当 active === 0 且无排队等待时允许删除 */
+  removeInstance(poolName, instanceId) {
+    if (!POOL_NAMES.includes(poolName)) {
+      return { ok: false, status: 400, error: `未知资源池: ${poolName}` };
+    }
+    const map = this.pools.get(poolName);
+    const entry = map?.get(instanceId);
+    if (!entry) {
+      return { ok: false, status: 404, error: `资源 ${poolName}/${instanceId} 不存在` };
+    }
+    if (entry.active > 0 || entry.waiters.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: `资源 ${poolName}/${instanceId} 当前占用中 (${entry.active}/${entry.maxConcurrency})，无法删除`,
+      };
+    }
+    map.delete(instanceId);
+    this.runtimeSecrets.delete(`${poolName}:${instanceId}`);
+    return { ok: true, status: 200, deleted: { pool: poolName, id: instanceId } };
+  }
+
+  #formatInstance(e) {
+    const hasApiKey = this.runtimeSecrets.has(`${e.pool}:${e.id}`) ||
+      Boolean(e.apiKeyEnv && process.env[e.apiKeyEnv]);
+    return {
+      id: e.id,
+      pool: e.pool,
+      type: e.type,
+      enabled: e.enabled,
+      allowConcurrent: e.allowConcurrent,
+      maxConcurrency: e.maxConcurrency,
+      active: e.active,
+      queueDepth: e.waiters.length,
+      timeoutMs: e.timeoutMs,
+      url: e.url ?? null,
+      voice: e.voice ?? null,
+      hasApiKey,
+      tags: [...e.tags],
+      lastError: e.lastError,
+      lastLatencyMs: e.lastLatencyMs,
+    };
+  }
+
   snapshot() {
     const out = {};
     for (const poolName of POOL_NAMES) {
-      out[poolName] = this.listInstances(poolName).map((e) => ({
-        id: e.id,
-        type: e.type,
-        enabled: e.enabled,
-        allowConcurrent: e.allowConcurrent,
-        maxConcurrency: e.maxConcurrency,
-        active: e.active,
-        queueDepth: e.waiters.length,
-        timeoutMs: e.timeoutMs,
-        tags: [...e.tags],
-        lastError: e.lastError,
-        lastLatencyMs: e.lastLatencyMs,
-      }));
+      out[poolName] = this.listInstances(poolName).map((e) => this.#formatInstance(e));
     }
     return out;
   }

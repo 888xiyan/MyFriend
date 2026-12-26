@@ -8,8 +8,10 @@
  * - POST /api/release  中断当前动作并返回待机底座
  */
 
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   BONE_NAMES_53,
   EXPECTED_SKELETON_HASH,
@@ -25,12 +27,43 @@ import { createVirtualTimelineBoundaries, estimateSpeechDurationMs } from '../tt
 import { ActorRegistry } from '../agency/actor_registry.mjs';
 import { loadAgencyConfig, loadRoutesConfig } from '../agency/config.mjs';
 import { JobDispatcher } from '../agency/dispatcher.mjs';
-import { ResourcePoolManager } from '../agency/pools.mjs';
+import { PLATFORM_PRESETS, ResourcePoolManager } from '../agency/pools.mjs';
 import { OrderedRouter } from '../agency/router.mjs';
+import { buildActorExportZip, getActorExportManifest } from '../agency/zip_export.mjs';
 import { sanitizeDialoguePayload, sanitizeIntentPayload } from './firewall.mjs';
 import { CommandQueue } from './queue.mjs';
 import { LLMProcessLifecycle } from './lifecycle.mjs';
 import { StageSessionManager } from './stage_session.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const WEB_DIR = resolve(REPO_ROOT, 'web');
+const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+function bumpPatchVersion(version, existsFn) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(String(version ?? '1.0.0'));
+  if (!m) {
+    let n = 1;
+    while (existsFn(`${version}-${n}`)) n += 1;
+    return `${version}-${n}`;
+  }
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  let patch = Number(m[3]) + 1;
+  const suffix = m[4] || '';
+  while (existsFn(`${major}.${minor}.${patch}${suffix}`)) {
+    patch += 1;
+  }
+  return `${major}.${minor}.${patch}${suffix}`;
+}
+const STATIC_MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
 
 export class AvatarGateway {
   constructor({ llmClient, motionController, telemetry, neuralHub = null, needleClient = null, ttsAdapter = null, actorVrmPath = null, idleReleaseMs = 5 * 60 * 1000, weightsMode = 'fallback', assetMode = 'fallback' } = {}) {
@@ -598,8 +631,8 @@ export class AvatarGateway {
     this.server = createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-session-token');
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
         res.end();
@@ -634,13 +667,353 @@ export class AvatarGateway {
           return;
         }
         if (req.method === 'GET' && pathname === '/api/actors') {
+          const actors = this.actorRegistry.list().map((a) => {
+            const full = this.actorRegistry.get(a.key);
+            const vrmRel = full?.manifest?.assets?.vrm ?? 'avatar.vrm';
+            const hasVrm = Boolean(full?.dir && existsSync(join(full.dir, vrmRel)));
+            const avatarRel = full?.manifest?.assets?.avatar ?? 'avatar.png';
+            const hasAvatar = Boolean(full?.dir && existsSync(join(full.dir, avatarRel)));
+            return {
+              ...a,
+              vrm_available: hasVrm,
+              vrm_url: hasVrm ? `/api/actors/${encodeURIComponent(a.actor_id)}/${encodeURIComponent(a.version)}/model.vrm` : null,
+              avatar_url: hasAvatar ? `/api/actors/${encodeURIComponent(a.actor_id)}/${encodeURIComponent(a.version)}/avatar` : null,
+              profile: full?.manifest?.profile ?? { gender: '', personality: '', bio: '' },
+              defaults: full?.manifest?.defaults ?? {},
+              bindings: full?.manifest?.defaults?.bindings ?? {},
+              display_name: a.display_name,
+            };
+          });
           res.writeHead(200);
-          res.end(JSON.stringify({ ok: true, actors: this.actorRegistry.list() }));
+          res.end(JSON.stringify({ ok: true, actors }));
+          return;
+        }
+        if (req.method === 'GET' && pathname.startsWith('/api/actors/') && pathname.endsWith('/export-manifest')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/export-manifest'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const entry = this.actorRegistry.get(`${decodeURIComponent(rawId ?? '')}@${decodeURIComponent(rawVer ?? '')}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'actor not found' }));
+            return;
+          }
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, key: entry.key, groups: getActorExportManifest(entry) }));
+          return;
+        }
+        if (req.method === 'POST' && pathname.startsWith('/api/actors/') && pathname.endsWith('/export')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/export'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const entry = this.actorRegistry.get(`${decodeURIComponent(rawId ?? '')}@${decodeURIComponent(rawVer ?? '')}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'actor not found' }));
+            return;
+          }
+          const body = await readJsonBody(req);
+          const include = Array.isArray(body.include) ? body.include : [];
+          if (include.length === 0) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ ok: false, error: '请至少勾选一项要导出的内容' }));
+            return;
+          }
+          const { filename, buffer } = buildActorExportZip(entry, include);
+          res.writeHead(200, {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'Content-Length': String(buffer.length),
+          });
+          res.end(buffer);
+          return;
+        }
+        if (req.method === 'GET' && pathname.startsWith('/api/actors/') && pathname.endsWith('/avatar')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/avatar'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const entry = this.actorRegistry.get(`${decodeURIComponent(rawId ?? '')}@${decodeURIComponent(rawVer ?? '')}`);
+          const rel = entry?.manifest?.assets?.avatar ?? 'avatar.png';
+          const file = entry?.dir ? resolve(entry.dir, rel) : null;
+          if (!entry || !file || !existsSync(file) || !file.startsWith(resolve(entry.dir) + '/')) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'avatar not found' }));
+            return;
+          }
+          const mime = STATIC_MIME[extname(file).toLowerCase()] ?? 'image/png';
+          const stat = statSync(file);
+          res.writeHead(200, { 'Content-Type': mime, 'Content-Length': String(stat.size) });
+          createReadStream(file).pipe(res);
+          return;
+        }
+        if (req.method === 'PATCH' && pathname.startsWith('/api/actors/') && pathname.endsWith('/profile')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/profile'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const actorId = decodeURIComponent(rawId ?? '');
+          const version = decodeURIComponent(rawVer ?? '');
+          const entry = this.actorRegistry.get(`${actorId}@${version}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: `actor not found: ${actorId}@${version}` }));
+            return;
+          }
+          const body = await readJsonBody(req);
+          if (!entry.manifest.profile) entry.manifest.profile = {};
+          if (typeof body.display_name === 'string' && body.display_name.trim()) {
+            entry.manifest.display_name = body.display_name.trim();
+            entry.display_name = entry.manifest.display_name;
+          }
+          for (const field of ['gender', 'personality', 'bio']) {
+            if (body[field] !== undefined) entry.manifest.profile[field] = String(body[field] ?? '');
+          }
+          if (body.avatar_base64 && typeof body.avatar_base64 === 'string') {
+            const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(body.avatar_base64);
+            const rawB64 = match ? match[2] : body.avatar_base64;
+            const ext = match && match[1].includes('jpeg') ? 'jpg' : (match && match[1].includes('svg') ? 'svg' : 'png');
+            const avatarRel = `avatar.${ext}`;
+            if (!entry.manifest.assets) entry.manifest.assets = {};
+            entry.manifest.assets.avatar = avatarRel;
+            writeFileSync(join(entry.dir, avatarRel), Buffer.from(rawB64, 'base64'));
+          }
+          writeFileSync(join(entry.dir, 'actor.json'), JSON.stringify(entry.manifest, null, 2), 'utf8');
+          const avatarRel = entry.manifest?.assets?.avatar ?? 'avatar.png';
+          const hasAvatar = existsSync(join(entry.dir, avatarRel));
+          res.writeHead(200);
+          res.end(JSON.stringify({
+            ok: true,
+            key: entry.key,
+            display_name: entry.manifest.display_name,
+            profile: entry.manifest.profile,
+            avatar_url: hasAvatar ? `/api/actors/${encodeURIComponent(actorId)}/${encodeURIComponent(version)}/avatar?t=${Date.now()}` : null,
+          }));
+          return;
+        }
+        if (req.method === 'POST' && pathname.startsWith('/api/actors/') && pathname.endsWith('/clone')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/clone'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const actorId = decodeURIComponent(rawId ?? '');
+          const version = decodeURIComponent(rawVer ?? '');
+          const entry = this.actorRegistry.get(`${actorId}@${version}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: `actor not found: ${actorId}@${version}` }));
+            return;
+          }
+          const newVersion = bumpPatchVersion(version, (v) => Boolean(this.actorRegistry.get(`${actorId}@${v}`)));
+          const newDir = resolve(this.actorRegistry.actorsRoot, actorId, newVersion);
+          const rootPrefix = resolve(this.actorRegistry.actorsRoot) + '/';
+          if (!newDir.startsWith(rootPrefix)) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ ok: false, error: '非法路径' }));
+            return;
+          }
+          cpSync(entry.dir, newDir, { recursive: true });
+          const nextManifest = structuredClone(entry.manifest);
+          nextManifest.version = newVersion;
+          writeFileSync(join(newDir, 'actor.json'), JSON.stringify(nextManifest, null, 2), 'utf8');
+          this.actorRegistry.scan();
+          const saved = this.actorRegistry.get(`${actorId}@${newVersion}`);
+          res.writeHead(201);
+          res.end(JSON.stringify({
+            ok: true,
+            actor: {
+              key: saved.key,
+              actor_id: saved.actor_id,
+              version: saved.version,
+              display_name: saved.display_name,
+              health: saved.health,
+              work_state: saved.work_state,
+            },
+          }));
+          return;
+        }
+        if ((req.method === 'GET' || req.method === 'PUT') && pathname.startsWith('/api/actors/') && pathname.endsWith('/mind')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/mind'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const actorId = decodeURIComponent(rawId ?? '');
+          const version = decodeURIComponent(rawVer ?? '');
+          const entry = this.actorRegistry.get(`${actorId}@${version}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: `actor not found: ${actorId}@${version}` }));
+            return;
+          }
+          const soulPath = join(entry.dir, 'soul.md');
+          const memoryPath = join(entry.dir, 'memory.md');
+          if (req.method === 'GET') {
+            const soul = existsSync(soulPath) ? readFileSync(soulPath, 'utf8') : '';
+            const memory = existsSync(memoryPath) ? readFileSync(memoryPath, 'utf8') : '';
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true, key: entry.key, soul, memory }));
+            return;
+          }
+          const body = await readJsonBody(req);
+          if (body.soul !== undefined) writeFileSync(soulPath, String(body.soul ?? ''), 'utf8');
+          if (body.memory !== undefined) writeFileSync(memoryPath, String(body.memory ?? ''), 'utf8');
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, key: entry.key }));
+          return;
+        }
+        if (req.method === 'PATCH' && pathname.startsWith('/api/actors/') && pathname.endsWith('/bindings')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/bindings'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const actorId = decodeURIComponent(rawId ?? '');
+          const version = decodeURIComponent(rawVer ?? '');
+          const entry = this.actorRegistry.get(`${actorId}@${version}`);
+          if (!entry) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: `actor not found: ${actorId}@${version}` }));
+            return;
+          }
+          const body = await readJsonBody(req);
+          const bindings = { ...(entry.manifest?.defaults?.bindings ?? {}) };
+          for (const poolName of ['fast', 'slow', 'tts', 'encoder']) {
+            if (body[poolName] === undefined) continue;
+            bindings[poolName] = body[poolName] ? String(body[poolName]).trim() : null;
+          }
+          if (!entry.manifest.defaults) entry.manifest.defaults = {};
+          entry.manifest.defaults.bindings = bindings;
+          if (entry.dir && existsSync(join(entry.dir, 'actor.json'))) {
+            writeFileSync(join(entry.dir, 'actor.json'), JSON.stringify(entry.manifest, null, 2), 'utf8');
+          }
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, key: entry.key, bindings }));
+          return;
+        }
+        if (req.method === 'POST' && pathname === '/api/actors/upload') {
+          const body = await readJsonBody(req);
+          const actorId = String(body.actor_id ?? '').trim();
+          const version = String(body.version ?? '1.0.0').trim();
+          if (!SAFE_ID_RE.test(actorId) || !SAFE_ID_RE.test(version)) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ ok: false, error: 'actor_id 和 version 仅支持字母、数字、点、短横线、下划线' }));
+            return;
+          }
+          const targetDir = resolve(this.actorRegistry.actorsRoot, actorId, version);
+          const rootPrefix = resolve(this.actorRegistry.actorsRoot) + '/';
+          if (!targetDir.startsWith(rootPrefix)) {
+            res.writeHead(400);
+            res.end(JSON.stringify({ ok: false, error: '非法路径' }));
+            return;
+          }
+          const existing = this.actorRegistry.get(`${actorId}@${version}`);
+          if (existing && existing.work_state === 'working') {
+            res.writeHead(409);
+            res.end(JSON.stringify({ ok: false, error: `演员 ${actorId}@${version} 正在工作中，禁止热覆盖` }));
+            return;
+          }
+          mkdirSync(targetDir, { recursive: true });
+          const manifest = {
+            schema_version: '1.0',
+            actor_id: actorId,
+            version,
+            display_name: String(body.display_name ?? actorId).trim() || actorId,
+            skeleton_hash: String(body.skeleton_hash ?? EXPECTED_SKELETON_HASH).trim(),
+            sample_rate_hz: Number(body.sample_rate_hz ?? SAMPLE_RATE_HZ),
+            assets: {
+              vrm: 'avatar.vrm',
+              motion_manifest: 'motion/manifest.json',
+              decision_weights: 'decision/',
+              ik_profile: 'ik/profile.json',
+            },
+            intent_parser: body.intent_parser && typeof body.intent_parser === 'object'
+              ? body.intent_parser
+              : { mode: 'pool', pool_id: 'det-24d' },
+            defaults: {
+              tts_voice: String(body.tts_voice ?? 'zh-CN-XiaoxiaoNeural').trim(),
+              preferred_tags: Array.isArray(body.preferred_tags) ? body.preferred_tags : ['local'],
+            },
+            capabilities: {
+              actions: Array.isArray(body.actions) ? body.actions : ['raise_arm', 'wave', 'release_pose'],
+              expressions: 13,
+              lip_sync: true,
+              ik: {
+                enabled: true,
+                primitives: ['reach', 'grasp', 'release', 'look_at', 'jump_catch'],
+                grip_presets: ['cylinder', 'pinch', 'power', 'ball', 'open'],
+              },
+            },
+          };
+          writeFileSync(join(targetDir, 'actor.json'), JSON.stringify(manifest, null, 2), 'utf8');
+          if (body.vrm_base64 && typeof body.vrm_base64 === 'string') {
+            const cleanB64 = body.vrm_base64.includes(',') ? body.vrm_base64.split(',')[1] : body.vrm_base64;
+            writeFileSync(join(targetDir, 'avatar.vrm'), Buffer.from(cleanB64, 'base64'));
+          }
+          if (body.ik_profile && typeof body.ik_profile === 'object') {
+            mkdirSync(join(targetDir, 'ik'), { recursive: true });
+            writeFileSync(join(targetDir, 'ik/profile.json'), JSON.stringify(body.ik_profile, null, 2), 'utf8');
+          }
+          this.actorRegistry.scan();
+          const saved = this.actorRegistry.get(`${actorId}@${version}`);
+          const vrmExists = existsSync(join(targetDir, 'avatar.vrm'));
+          res.writeHead(201);
+          res.end(JSON.stringify({
+            ok: true,
+            actor: {
+              key: saved.key,
+              actor_id: saved.actor_id,
+              version: saved.version,
+              display_name: saved.display_name,
+              health: saved.health,
+              work_state: saved.work_state,
+              checks: saved.checks,
+              vrm_available: vrmExists,
+              vrm_url: vrmExists ? `/api/actors/${encodeURIComponent(actorId)}/${encodeURIComponent(version)}/model.vrm` : null,
+            },
+          }));
+          return;
+        }
+        if (req.method === 'GET' && pathname.startsWith('/api/actors/') && pathname.endsWith('/model.vrm')) {
+          const rest = pathname.slice('/api/actors/'.length, -'/model.vrm'.length);
+          const [rawId, rawVer] = rest.split('/');
+          const actorId = decodeURIComponent(rawId ?? '');
+          const version = decodeURIComponent(rawVer ?? '');
+          const entry = this.actorRegistry.get(`${actorId}@${version}`);
+          const vrmRel = entry?.manifest?.assets?.vrm ?? 'avatar.vrm';
+          const vrmFile = entry?.dir ? resolve(entry.dir, vrmRel) : null;
+          if (!entry || !vrmFile || !existsSync(vrmFile) || !vrmFile.startsWith(resolve(entry.dir) + '/')) {
+            res.writeHead(404);
+            res.end(JSON.stringify({ ok: false, error: 'actor VRM not found' }));
+            return;
+          }
+          const stat = statSync(vrmFile);
+          res.writeHead(200, {
+            'Content-Type': 'model/gltf-binary',
+            'Content-Length': String(stat.size),
+          });
+          createReadStream(vrmFile).pipe(res);
+          return;
+        }
+        if (req.method === 'GET' && pathname === '/api/pools/presets') {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, presets: PLATFORM_PRESETS }));
           return;
         }
         if (req.method === 'GET' && pathname === '/api/pools') {
           res.writeHead(200);
           res.end(JSON.stringify({ ok: true, pools: this.poolManager.snapshot() }));
+          return;
+        }
+        if (req.method === 'POST' && pathname.startsWith('/api/pools/')) {
+          const poolName = decodeURIComponent(pathname.slice('/api/pools/'.length).split('/')[0] ?? '');
+          const body = await readJsonBody(req);
+          const added = this.poolManager.addInstance(poolName, body);
+          res.writeHead(added.status ?? (added.ok ? 201 : 400));
+          res.end(JSON.stringify(added));
+          return;
+        }
+        if (req.method === 'PATCH' && pathname.startsWith('/api/pools/')) {
+          const rest = pathname.slice('/api/pools/'.length);
+          const [poolName, instId] = rest.split('/');
+          const body = await readJsonBody(req);
+          const updated = this.poolManager.updateInstance(decodeURIComponent(poolName ?? ''), decodeURIComponent(instId ?? ''), body);
+          res.writeHead(updated.ok ? 200 : 404);
+          res.end(JSON.stringify(updated));
+          return;
+        }
+        if (req.method === 'DELETE' && pathname.startsWith('/api/pools/')) {
+          const rest = pathname.slice('/api/pools/'.length);
+          const [poolName, instId] = rest.split('/');
+          const removed = this.poolManager.removeInstance(decodeURIComponent(poolName ?? ''), decodeURIComponent(instId ?? ''));
+          res.writeHead(removed.status ?? (removed.ok ? 200 : 400));
+          res.end(JSON.stringify(removed));
           return;
         }
         if (req.method === 'GET' && pathname === '/api/jobs') {
@@ -682,7 +1055,18 @@ export class AvatarGateway {
         }
         if (req.method === 'GET' && pathname === '/api/actor/model.vrm') {
           if (!this.actorVrmPath || !existsSync(this.actorVrmPath)) {
-            res.writeHead(404);
+            if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+          const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+          const filePath = resolve(WEB_DIR, rel);
+          if (filePath.startsWith(WEB_DIR + '/') && existsSync(filePath) && statSync(filePath).isFile()) {
+            const mime = STATIC_MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+            const stat = statSync(filePath);
+            res.writeHead(200, { 'Content-Type': mime, 'Content-Length': String(stat.size) });
+            createReadStream(filePath).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(404);
             res.end(JSON.stringify({ ok: false, error: 'ACTOR_VRM_PATH not configured or file missing' }));
             return;
           }
@@ -743,7 +1127,18 @@ export class AvatarGateway {
           const audioId = pathname.slice('/api/tts/'.length, -'.mp3'.length);
           const cached = this.stageSession.getCachedAudio(audioId);
           if (!cached) {
-            res.writeHead(404);
+            if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+          const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+          const filePath = resolve(WEB_DIR, rel);
+          if (filePath.startsWith(WEB_DIR + '/') && existsSync(filePath) && statSync(filePath).isFile()) {
+            const mime = STATIC_MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+            const stat = statSync(filePath);
+            res.writeHead(200, { 'Content-Type': mime, 'Content-Length': String(stat.size) });
+            createReadStream(filePath).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(404);
             res.end(JSON.stringify({ ok: false, error: 'TTS audio not found or expired' }));
             return;
           }
@@ -878,6 +1273,17 @@ export class AvatarGateway {
           res.writeHead(200);
           res.end(JSON.stringify(result));
           return;
+        }
+        if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+          const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+          const filePath = resolve(WEB_DIR, rel);
+          if (filePath.startsWith(WEB_DIR + '/') && existsSync(filePath) && statSync(filePath).isFile()) {
+            const mime = STATIC_MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+            const stat = statSync(filePath);
+            res.writeHead(200, { 'Content-Type': mime, 'Content-Length': String(stat.size) });
+            createReadStream(filePath).pipe(res);
+            return;
+          }
         }
         res.writeHead(404);
         res.end(JSON.stringify({ ok: false, error: 'Not found' }));
