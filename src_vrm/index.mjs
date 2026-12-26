@@ -183,6 +183,7 @@ export {
   createVirtualTimelineBoundaries,
   EdgeTTSAdapter,
   estimateSpeechDurationMs,
+  sanitizeTextForTTS,
 } from './tts/edge_tts_adapter.mjs';
 export {
   INTENT_VECTOR_DIM,

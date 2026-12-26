@@ -30,9 +30,19 @@ export function defaultEdgeTTSWorkerScript() {
   return resolve(HERE, 'edge_tts_worker.py');
 }
 
+/** 清洗待朗读文本：剥离表情/动作标签（[exp:xx]/[g:xx]/[act:xx]）、<think> 块与 Emoji，避免 TTS 念出表情 */
+export function sanitizeTextForTTS(text) {
+  return String(text ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/\[(?:exp|g|act):[a-zA-Z0-9_-]+\]/gi, '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** 根据字符长度粗估朗读时长（毫秒），用于无音频/网络超时降级字幕模式 */
 export function estimateSpeechDurationMs(text, charsPerSec = 4.5) {
-  const clean = String(text ?? '').trim();
+  const clean = sanitizeTextForTTS(text);
   if (!clean) return 0;
   return Math.max(400, Math.round((clean.length / Math.max(1, charsPerSec)) * 1000));
 }
@@ -181,7 +191,7 @@ export class EdgeTTSAdapter {
    * 支持 AbortSignal 取消与超时保护。
    */
   async synthesize({ text, voice = null, rate = '+0%', pitch = '+0Hz', signal = null } = {}) {
-    const cleanText = String(text ?? '').trim();
+    const cleanText = sanitizeTextForTTS(text);
     if (!cleanText) {
       throw new Error('TTS text is empty');
     }

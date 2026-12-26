@@ -13,6 +13,7 @@ import {
 import {
   createVirtualTimelineBoundaries,
   estimateSpeechDurationMs,
+  sanitizeTextForTTS,
 } from '../src_vrm/tts/edge_tts_adapter.mjs';
 import { AvatarGateway } from '../src_vrm/gateway/server.mjs';
 import { TelemetryWindow } from '../src_vrm/presentation/telemetry.mjs';
@@ -131,4 +132,10 @@ test('gateway POST /api/tts returns audio from adapter and falls back gracefully
   } finally {
     await gw.close();
   }
+});
+
+test('sanitizeTextForTTS strips inline expression tags, think blocks, and emojis', () => {
+  const cleaned = sanitizeTextForTTS('<think>hmm</think>[exp:happy][act:wave_right][g:right_wave] 当然能听见呢！😊✨');
+  assert.equal(cleaned, '当然能听见呢！');
+  assert.equal(sanitizeTextForTTS('😊👍'), '');
 });
