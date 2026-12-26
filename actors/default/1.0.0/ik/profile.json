@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "actor_id": "default",
+  "version": "1.0.0",
+  "coordinate_system": "right-handed-y-up-meters",
+  "arm_lengths": {
+    "upper": 0.248,
+    "lower": 0.222
+  },
+  "surface_clearance_m": 0.025,
+  "max_jump_height_m": 0.35,
+  "grip_presets": {
+    "open": { "thumb": 0.05, "index": 0.06, "middle": 0.08, "ring": 0.1, "little": 0.12 },
+    "cylinder_medium": { "thumb": 0.55, "index": 0.85, "middle": 0.92, "ring": 0.95, "little": 1.0 },
+    "cylinder": { "thumb": 0.55, "index": 0.85, "middle": 0.92, "ring": 0.95, "little": 1.0 },
+    "pinch": { "thumb": 0.72, "index": 0.88, "middle": 0.25, "ring": 0.28, "little": 0.3 },
+    "power": { "thumb": 0.65, "index": 0.95, "middle": 1.0, "ring": 1.05, "little": 1.05 },
+    "ball": { "thumb": 0.45, "index": 0.6, "middle": 0.68, "ring": 0.7, "little": 0.72 }
+  }
+}

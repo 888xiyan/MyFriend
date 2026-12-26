@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0",
+  "actor_id": "default",
+  "version": "1.0.0",
+  "display_name": "Default Companion",
+  "skeleton_hash": "86a08bdbb765ec49",
+  "sample_rate_hz": 20,
+  "assets": {
+    "vrm": "avatar.vrm",
+    "motion_manifest": "motion/manifest.json",
+    "decision_weights": "decision/",
+    "ik_profile": "ik/profile.json"
+  },
+  "intent_parser": {
+    "mode": "pool",
+    "pool_id": "det-24d",
+    "overrides": {
+      "aliases_file": "parser/aliases.json"
+    }
+  },
+  "defaults": {
+    "tts_voice": "zh-CN-XiaoxiaoNeural",
+    "preferred_tags": ["local"]
+  },
+  "capabilities": {
+    "actions": ["raise_arm", "wave", "release_pose"],
+    "expressions": 13,
+    "lip_sync": true,
+    "ik": {
+      "enabled": true,
+      "primitives": ["reach", "grasp", "release", "look_at", "jump_catch"],
+      "grip_presets": ["cylinder", "pinch", "power", "ball", "open"]
+    }
+  }
+}
