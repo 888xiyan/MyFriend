@@ -21,7 +21,7 @@
       },
       "select": {
         "fast": ["qwen-0.8b"],
-        "slow": ["qwen-4b-local", "cloud-gpt"],
+        "slow": ["qwen-2b-sglang", "cloud-gpt"],
         "tts": ["edge-zh"],
         "encoder": ["det-24d"]
       }
@@ -29,7 +29,7 @@
   ],
   "default": {
     "fast": ["qwen-0.8b"],
-    "slow": ["qwen-4b-local"],
+    "slow": ["qwen-2b-sglang"],
     "tts": ["edge-zh"],
     "encoder": ["det-24d"]
   }

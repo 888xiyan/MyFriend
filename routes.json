@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "rules": [
+    {
+      "id": "reflex-short-cmd",
+      "match": {
+        "operation": "command",
+        "complexity": "low"
+      },
+      "select": {
+        "fast": ["needle-r6", "qwen-0.8b"],
+        "slow": [],
+        "tts": [],
+        "encoder": ["det-24d"]
+      }
+    },
+    {
+      "id": "complex-chat-default",
+      "match": {
+        "operation": "chat"
+      },
+      "select": {
+        "fast": ["qwen-0.8b"],
+        "slow": ["qwen-2b-sglang", "cloud-gpt"],
+        "tts": ["edge-zh"],
+        "encoder": ["det-24d"]
+      }
+    }
+  ],
+  "default": {
+    "fast": ["qwen-0.8b"],
+    "slow": ["qwen-2b-sglang"],
+    "tts": ["edge-zh"],
+    "encoder": ["det-24d"]
+  }
+}

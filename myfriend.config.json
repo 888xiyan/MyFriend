@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "active_actor": "default@1.0.0",
+  "security": {
+    "allow_custom_code": false,
+    "actors_root": "./actors"
+  },
+  "pools": {
+    "fast": [
+      {
+        "id": "needle-r6",
+        "type": "needle",
+        "enabled": true,
+        "allowConcurrent": false,
+        "maxConcurrency": 1,
+        "timeoutMs": 300,
+        "tags": ["local", "reflex"]
+      },
+      {
+        "id": "qwen-0.8b",
+        "type": "llama",
+        "enabled": true,
+        "allowConcurrent": true,
+        "maxConcurrency": 2,
+        "timeoutMs": 2000,
+        "url": "http://127.0.0.1:8081",
+        "tags": ["local", "chinese"]
+      }
+    ],
+    "slow": [
+      {
+        "id": "qwen-2b-sglang",
+        "type": "openai-compat",
+        "enabled": true,
+        "allowConcurrent": true,
+        "maxConcurrency": 2,
+        "timeoutMs": 15000,
+        "url": "http://127.0.0.1:30000/v1",
+        "model": "Qwen3.5-2B-FP8",
+        "tags": ["local", "sglang", "complex"]
+      },
+      {
+        "id": "cloud-gpt",
+        "type": "openai-compat",
+        "enabled": false,
+        "allowConcurrent": true,
+        "maxConcurrency": 4,
+        "timeoutMs": 15000,
+        "apiKeyEnv": "OPENAI_API_KEY",
+        "tags": ["cloud", "complex"]
+      }
+    ],
+    "tts": [
+      {
+        "id": "edge-zh",
+        "type": "edge-tts",
+        "enabled": true,
+        "allowConcurrent": true,
+        "maxConcurrency": 2,
+        "timeoutMs": 8000,
+        "voice": "zh-CN-XiaoxiaoNeural",
+        "tags": ["cloud", "chinese"]
+      }
+    ],
+    "encoder": [
+      {
+        "id": "det-24d",
+        "type": "deterministic-24d",
+        "enabled": true,
+        "allowConcurrent": true,
+        "maxConcurrency": 16,
+        "timeoutMs": 50,
+        "tags": ["local"]
+      }
+    ]
+  }
+}

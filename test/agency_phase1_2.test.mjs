@@ -132,7 +132,7 @@ test('OrderedRouter.explain reports matched rule, pool_full fallback, disabled, 
   // cloud-gpt is disabled in example config
   const r3 = router.explain({ operation: 'chat' });
   assert.equal(r3.matched_rule_id, 'complex-chat-default');
-  assert.equal(r3.selected.slow, 'qwen-4b-local');
+  assert.equal(r3.selected.slow, 'qwen-2b-sglang');
   assert.ok(r3.pools.slow.trace.some((t) => t.id === 'cloud-gpt' && t.reason === 'disabled'));
 });
 

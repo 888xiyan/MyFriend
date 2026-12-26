@@ -29,6 +29,17 @@
     ],
     "slow": [
       {
+        "id": "qwen-2b-sglang",
+        "type": "openai-compat",
+        "enabled": true,
+        "allowConcurrent": true,
+        "maxConcurrency": 2,
+        "timeoutMs": 15000,
+        "url": "http://127.0.0.1:30000/v1",
+        "model": "Qwen3.5-2B-FP8",
+        "tags": ["local", "sglang", "complex"]
+      },
+      {
         "id": "cloud-gpt",
         "type": "openai-compat",
         "enabled": false,
@@ -37,16 +48,6 @@
         "timeoutMs": 15000,
         "apiKeyEnv": "OPENAI_API_KEY",
         "tags": ["cloud", "complex"]
-      },
-      {
-        "id": "qwen-4b-local",
-        "type": "openai-compat",
-        "enabled": true,
-        "allowConcurrent": true,
-        "maxConcurrency": 2,
-        "timeoutMs": 10000,
-        "url": "http://127.0.0.1:30000/v1",
-        "tags": ["local", "complex"]
       }
     ],
     "tts": [

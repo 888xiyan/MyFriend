@@ -48,6 +48,7 @@ export class ResourcePoolManager {
           maxConcurrency,
           timeoutMs: Math.max(50, Math.floor(Number(raw.timeoutMs) || 5000)),
           url: raw.url ?? null,
+          model: raw.model ?? null,
           voice: raw.voice ?? null,
           apiKeyEnv: raw.apiKeyEnv ?? null,
           tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
@@ -261,6 +262,7 @@ export class ResourcePoolManager {
         maxConcurrency,
         timeoutMs: Math.max(100, Math.floor(Number(spec.timeoutMs) || (poolName === 'fast' ? 2000 : 12000))),
         url,
+        model: spec.model ? String(spec.model).trim() : null,
         voice: null,
         apiKeyEnv: spec.apiKeyEnv ? String(spec.apiKeyEnv).trim() : null,
         tags: Array.isArray(spec.tags)
@@ -320,6 +322,7 @@ export class ResourcePoolManager {
       queueDepth: e.waiters.length,
       timeoutMs: e.timeoutMs,
       url: e.url ?? null,
+      model: e.model ?? null,
       voice: e.voice ?? null,
       hasApiKey,
       tags: [...e.tags],

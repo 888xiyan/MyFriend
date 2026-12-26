@@ -8,7 +8,8 @@
   "profile": {
     "gender": "女",
     "personality": "温和、真诚、元气",
-    "bio": "MyFriend 默认自包含演员资产包，包含身份、灵魂、记忆、动作轨迹、决策权重与 IK 参数。"
+    "bio": "MyFriend 默认自包含演员资产包，包含身份、灵魂、记忆、动作轨迹、决策权重与 IK 参数。",
+    "allow_control": true
   },
   "assets": {
     "avatar": "avatar.png",
@@ -28,16 +29,37 @@
   },
   "defaults": {
     "tts_voice": "zh-CN-XiaoxiaoNeural",
-    "preferred_tags": ["local"]
+    "preferred_tags": [
+      "local"
+    ],
+    "bindings": {
+      "slow": "qwen-2b-sglang"
+    }
   },
   "capabilities": {
-    "actions": ["raise_arm", "wave", "release_pose"],
+    "actions": [
+      "raise_arm",
+      "wave",
+      "release_pose"
+    ],
     "expressions": 13,
     "lip_sync": true,
     "ik": {
       "enabled": true,
-      "primitives": ["reach", "grasp", "release", "look_at", "jump_catch"],
-      "grip_presets": ["cylinder", "pinch", "power", "ball", "open"]
+      "primitives": [
+        "reach",
+        "grasp",
+        "release",
+        "look_at",
+        "jump_catch"
+      ],
+      "grip_presets": [
+        "cylinder",
+        "pinch",
+        "power",
+        "ball",
+        "open"
+      ]
     }
   }
 }
